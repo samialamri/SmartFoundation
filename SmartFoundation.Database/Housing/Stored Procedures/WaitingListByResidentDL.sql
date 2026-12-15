@@ -1,4 +1,4 @@
--- =============================================
+﻿-- =============================================
 -- Author:		<Author,,Name>
 -- Create date: <Create Date,,>
 -- Description:	<Description,,>
@@ -77,7 +77,7 @@ BEGIN
             SELECT 
             w.ActionID,
             w.NationalID,
-            w.GeneralNo + '1' GeneralNo,
+            w.GeneralNo  GeneralNo,
             w.ActionDecisionNo,
             convert(nvarchar(10),w.[ActionDecisionDate],23) ActionDecisionDate,
             w.WaitingClassID,

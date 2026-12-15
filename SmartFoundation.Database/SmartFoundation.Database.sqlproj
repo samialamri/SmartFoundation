@@ -817,6 +817,27 @@
     <Build Include="Housing\Views\V_GetGeneralListForBuilding_20261110.sql" />
     <Build Include="Security\IIS APPPOOL_SmartFoundation.sql" />
     <Build Include="MoveData\Stored Procedures\usp_FinalValidateMigrationForEveryResident20261201.sql" />
+    <Build Include="Housing\Tables\HousingSwapType.sql" />
+    <Build Include="Housing\Tables\HousingSwapStatus.sql" />
+    <Build Include="Housing\Tables\HousingSwapRequestStatus.sql" />
+    <Build Include="Housing\Tables\HousingSwapRequestHistory.sql" />
+    <Build Include="Housing\Tables\HousingSwapRequest.sql" />
+    <Build Include="Housing\Tables\HousingSwapDetails.sql" />
+    <Build Include="Housing\Tables\HousingSwapBuildingReservation.sql" />
+    <Build Include="Housing\Tables\HousingSwap.sql" />
+    <Build Include="MoveData\Stored Procedures\usp_PrepareOperationalBilling.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_WaitingList.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_Payments.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_Occupants.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_FinancialClaims.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_ExtendedOccupants.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_Evacuations.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_BuildingStatus.sql" />
+    <Build Include="MoveData\Stored Procedures\FinalCheck_All.sql" />
+    <Build Include="Housing\Stored Procedures\HousingSwapRequestSP.sql" />
+    <Build Include="Housing\Stored Procedures\HousingSwapRequestDL.sql" />
+    <Build Include="Housing\Stored Procedures\HousingSwapApprovalSP.sql" />
+    <Build Include="Housing\Stored Procedures\HousingSwapApprovalDL.sql" />
   </ItemGroup>
   <ItemGroup>
     <ArtifactReference Include="$(DacPacRootPath)\Extensions\Microsoft\SQLDB\Extensions\SqlServer\150\SqlSchemas\master.dacpac">

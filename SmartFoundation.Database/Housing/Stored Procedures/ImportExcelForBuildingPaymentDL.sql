@@ -1,4 +1,4 @@
--- =============================================
+﻿-- =============================================
 -- Author:		<Author,,Name>
 -- Create date: <Create Date,,>
 -- Description:	<Description,,>
@@ -165,7 +165,11 @@ WHERE reportRow.IdaraID_FK = @idaraID
   AND reportRow.ReportStatus = N'SENT'
   AND reportRow.IsCurrent = 1
   AND reportRow.BillingType = N'SERVICE'
-  AND reportRow.CalculationMethod = N'METERED'
+  AND reportRow.CalculationMethod IN
+(
+    N'METERED',
+    N'ALL_METHODS'
+)
 ORDER BY
     serviceType.BillChargeTypeID_FK,
     reportRow.PeriodYear,

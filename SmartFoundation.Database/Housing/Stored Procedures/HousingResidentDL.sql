@@ -1,4 +1,4 @@
--- =============================================
+﻿-- =============================================
 -- Author:		<Author,,Name>
 -- Create date: <Create Date,,>
 -- Description:	<Description,,>
@@ -48,8 +48,8 @@ BEGIN
             and m.IdaraID_FK = w.IdaraId 
             and m.meterForBuildingActive = 1) meterscount,
             w.ActionTypeID,
-            w.CustdyRecord
-            
+            w.CustdyRecord,
+            (select top(1) convert(nvarchar(10), isnull(ba.buildingActionExtraDate3,GETDATE()),23) from Housing.BuildingAction ba where ba.residentInfoID_FK = w.residentInfoID and ba.buildingActionTypeID_FK = 45 order by ba.buildingActionID desc) occupentresdate
             
            
             

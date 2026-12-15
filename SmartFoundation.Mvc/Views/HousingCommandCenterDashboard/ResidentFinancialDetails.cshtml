@@ -88,6 +88,23 @@
     }
 
 
+    string HousingStatusClass(string? status)
+    {
+        return status?.Trim() switch
+        {
+            "مدرج بقائمة الانتظار" => "housing-waiting",
+            "تحت إجراءات التخصيص" => "housing-allocation",
+            "تحت إجراءات التسكين" => "housing-assignment",
+            "ساكن" => "housing-occupied",
+            "تحت إجراءات الإمهال" => "housing-extend",
+            "ساكن وممهل" => "housing-extended",
+            "تحت إجراءات الإخلاء" => "housing-exit",
+            "أخلى المنزل" => "housing-vacated",
+            _ => "housing-other"
+        };
+    }
+
+
     string FmtPeriod(
         int? month,
         int? year)
@@ -203,10 +220,7 @@
             margin-bottom: 14px;
 
             display: grid;
-            grid-template-columns:
-                minmax(260px, 1.4fr)
-                repeat(4, minmax(130px, .65fr));
-
+                grid-template-columns: minmax(260px, 1.4fr) repeat(5, minmax(120px, .65fr));
             gap: 12px;
             align-items: center;
         }
@@ -754,6 +768,76 @@
             }
         }
 
+
+            .rf-info strong.rf-housing-chip {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-height: 25px;
+                max-width: 100%;
+                padding: 4px 9px;
+                border: 1px solid;
+                border-radius: 999px;
+                font-size: 10px;
+                font-weight: 900;
+                white-space: normal;
+                text-align: center;
+            }
+
+            .rf-housing-chip.housing-waiting {
+                color: #475569;
+                background: #f1f5f9;
+                border-color: #cbd5e1;
+            }
+
+            .rf-housing-chip.housing-allocation {
+                color: #7c3aed;
+                background: #f5f3ff;
+                border-color: #ddd6fe;
+            }
+
+            .rf-housing-chip.housing-assignment {
+                color: #1d4ed8;
+                background: #eff6ff;
+                border-color: #bfdbfe;
+            }
+
+            .rf-housing-chip.housing-occupied {
+                color: #15803d;
+                background: #f0fdf4;
+                border-color: #bbf7d0;
+            }
+
+            .rf-housing-chip.housing-extend {
+                color: #c2410c;
+                background: #fff7ed;
+                border-color: #fed7aa;
+            }
+
+            .rf-housing-chip.housing-extended {
+                color: #a16207;
+                background: #fefce8;
+                border-color: #fde68a;
+            }
+
+            .rf-housing-chip.housing-exit {
+                color: #b91c1c;
+                background: #fef2f2;
+                border-color: #fecaca;
+            }
+
+            .rf-housing-chip.housing-vacated {
+                color: #334155;
+                background: #e2e8f0;
+                border-color: #94a3b8;
+            }
+
+            .rf-housing-chip.housing-other {
+                color: #64748b;
+                background: #f8fafc;
+                border-color: #e2e8f0;
+            }
+
     </style>
 
 </head>
@@ -915,6 +999,18 @@
 
         </div>
 
+            <div class="rf-info">
+
+                <span>
+                    رقم الهوية
+                </span>
+
+                <strong>
+                    @Display(Model.NationalID)
+                </strong>
+
+            </div>
+
 
         <div class="rf-info">
 
@@ -929,17 +1025,17 @@
         </div>
 
 
-        <div class="rf-info">
+            <div class="rf-info">
 
-            <span>
-                حالة السكن
-            </span>
+                <span>
+                    حالة السكن
+                </span>
 
-            <strong>
-                @Display(Model.HousingStatus)
-            </strong>
+                <strong class="rf-housing-chip @HousingStatusClass(Model.HousingStatus)">
+                    @Display(Model.HousingStatus)
+                </strong>
 
-        </div>
+            </div>
 
 
         <div class="rf-info">

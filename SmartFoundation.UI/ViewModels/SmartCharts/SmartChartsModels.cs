@@ -1052,6 +1052,8 @@ namespace SmartFoundation.UI.ViewModels.SmartCharts
 
         public string GeneralNo { get; set; } = "";
 
+        public string NationalID { get; set; } = string.Empty;
+
         public string RankName { get; set; } = "";
 
         public string FullName { get; set; } = "";
@@ -1130,6 +1132,8 @@ namespace SmartFoundation.UI.ViewModels.SmartCharts
         public long ResidentInfoID { get; set; }
 
         public string GeneralNo { get; set; } = "";
+
+        public string NationalID { get; set; } = "";
 
         public string RankName { get; set; } = "";
 

@@ -2098,6 +2098,7 @@ END;
         /* Beneficiary */
 
         , rd.generalNo_FK AS GeneralNo
+		, rd.NationalID AS NationalID
         , rd.rankNameA AS RankName
         , rd.FullName_A AS FullName
         , rd.militaryUnitName_A AS MilitaryUnitName
@@ -2116,11 +2117,43 @@ END;
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN
+        (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN
+        (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN
+        (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN
+        (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -2158,6 +2191,96 @@ END;
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+/* ========================================================
+   Current Resident Housing Status
+   Based on Waiting Records and Approved Status Priority
+   ======================================================== */
+
+OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = p.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+
+        CASE
+
+            -- تحت إجراءات الإخلاء
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60)
+                THEN 1
+
+            -- تحت إجراءات الإمهال
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61)
+                THEN 2
+
+            -- ساكن وممهل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24
+                THEN 3
+
+            -- ساكن
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55)
+                THEN 4
+
+            -- تحت إجراءات التسكين
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47)
+                THEN 5
+
+            -- تحت إجراءات التخصيص
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44)
+                THEN 6
+
+            -- مدرج بقائمة الانتظار
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35)
+                THEN 7
+
+            -- أخلى المنزل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3
+                THEN 8
+
+            -- بقية الإجراءات
+            ELSE 9
+
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding
@@ -2622,6 +2745,7 @@ BEGIN
         /* Beneficiary */
 
         , rd.generalNo_FK AS GeneralNo
+		, rd.NationalID AS NationalID
         , rd.rankNameA AS RankName
         , rd.FullName_A AS FullName
         , rd.militaryUnitName_A AS MilitaryUnitName
@@ -2640,11 +2764,43 @@ BEGIN
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN
+        (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN
+        (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN
+        (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN
+        (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -2682,6 +2838,96 @@ BEGIN
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+/* ========================================================
+   Current Resident Housing Status
+   Based on Waiting Records and Approved Status Priority
+   ======================================================== */
+
+OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = p.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+
+        CASE
+
+            -- تحت إجراءات الإخلاء
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60)
+                THEN 1
+
+            -- تحت إجراءات الإمهال
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61)
+                THEN 2
+
+            -- ساكن وممهل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24
+                THEN 3
+
+            -- ساكن
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55)
+                THEN 4
+
+            -- تحت إجراءات التسكين
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47)
+                THEN 5
+
+            -- تحت إجراءات التخصيص
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44)
+                THEN 6
+
+            -- مدرج بقائمة الانتظار
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35)
+                THEN 7
+
+            -- أخلى المنزل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3
+                THEN 8
+
+            -- بقية الإجراءات
+            ELSE 9
+
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding
@@ -3279,6 +3525,7 @@ WHERE
           p.residentInfoID
 
         , rd.generalNo_FK AS GeneralNo
+		, rd.NationalID AS NationalID
         , rd.rankNameA AS RankName
         , rd.FullName_A AS FullName
         , rd.militaryUnitName_A AS MilitaryUnitName
@@ -3301,11 +3548,43 @@ WHERE
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN
+        (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN
+        (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN
+        (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN
+        (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -3343,6 +3622,96 @@ WHERE
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+/* ========================================================
+   Current Resident Housing Status
+   Based on Waiting Records and Approved Status Priority
+   ======================================================== */
+
+OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = p.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+
+        CASE
+
+            -- تحت إجراءات الإخلاء
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60)
+                THEN 1
+
+            -- تحت إجراءات الإمهال
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61)
+                THEN 2
+
+            -- ساكن وممهل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24
+                THEN 3
+
+            -- ساكن
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55)
+                THEN 4
+
+            -- تحت إجراءات التسكين
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47)
+                THEN 5
+
+            -- تحت إجراءات التخصيص
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44)
+                THEN 6
+
+            -- مدرج بقائمة الانتظار
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35)
+                THEN 7
+
+            -- أخلى المنزل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3
+                THEN 8
+
+            -- بقية الإجراءات
+            ELSE 9
+
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding
@@ -3909,6 +4278,7 @@ BEGIN
           p.residentInfoID
 
         , rd.generalNo_FK AS GeneralNo
+		, rd.NationalID AS NationalID
         , rd.rankNameA AS RankName
         , rd.FullName_A AS FullName
         , rd.militaryUnitName_A AS MilitaryUnitName
@@ -3929,11 +4299,43 @@ BEGIN
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN
+        (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN
+        (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN
+        (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN
+        (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -3971,6 +4373,96 @@ BEGIN
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+/* ========================================================
+   Current Resident Housing Status
+   Based on Waiting Records and Approved Status Priority
+   ======================================================== */
+
+OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = p.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+
+        CASE
+
+            -- تحت إجراءات الإخلاء
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60)
+                THEN 1
+
+            -- تحت إجراءات الإمهال
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61)
+                THEN 2
+
+            -- ساكن وممهل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24
+                THEN 3
+
+            -- ساكن
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55)
+                THEN 4
+
+            -- تحت إجراءات التسكين
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47)
+                THEN 5
+
+            -- تحت إجراءات التخصيص
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44)
+                THEN 6
+
+            -- مدرج بقائمة الانتظار
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35)
+                THEN 7
+
+            -- أخلى المنزل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3
+                THEN 8
+
+            -- بقية الإجراءات
+            ELSE 9
+
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding
@@ -4526,6 +5018,7 @@ BEGIN
           p.residentInfoID
 
         , rd.generalNo_FK AS GeneralNo
+		, rd.NationalID AS NationalID
         , rd.rankNameA AS RankName
         , rd.FullName_A AS FullName
         , rd.militaryUnitName_A AS MilitaryUnitName
@@ -4546,11 +5039,43 @@ BEGIN
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN
+        (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN
+        (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN
+        (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN
+        (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -4588,6 +5113,96 @@ BEGIN
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+/* ========================================================
+   Current Resident Housing Status
+   Based on Waiting Records and Approved Status Priority
+   ======================================================== */
+
+OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = p.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+
+        CASE
+
+            -- تحت إجراءات الإخلاء
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60)
+                THEN 1
+
+            -- تحت إجراءات الإمهال
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61)
+                THEN 2
+
+            -- ساكن وممهل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24
+                THEN 3
+
+            -- ساكن
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55)
+                THEN 4
+
+            -- تحت إجراءات التسكين
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47)
+                THEN 5
+
+            -- تحت إجراءات التخصيص
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44)
+                THEN 6
+
+            -- مدرج بقائمة الانتظار
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35)
+                THEN 7
+
+            -- أخلى المنزل
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3
+                THEN 8
+
+            -- بقية الإجراءات
+            ELSE 9
+
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding
@@ -5011,6 +5626,8 @@ BEGIN
         , rd.generalNo_FK
             AS GeneralNo
 
+			, rd.NationalID AS NationalID
+
         , rd.rankNameA
             AS RankName
 
@@ -5107,11 +5724,39 @@ BEGIN
         , a.buildingActionTypeID_FK
             AS LastActionTypeID
 
-        , ISNULL
-          (
-              at.buildingActionTypeName_A,
-              N'لا يوجد إجراء سكن نشط'
-          ) AS HousingStatus
+        , CASE
+    WHEN hst.buildingActionTypeID IN
+        (1,7,25,26,34,35)
+        THEN N'مدرج بقائمة الانتظار'
+
+    WHEN hst.buildingActionTypeID IN
+        (27,38,39,40,41,43,44)
+        THEN N'تحت إجراءات التخصيص'
+
+    WHEN hst.buildingActionTypeID IN (45,46,47)
+        THEN N'تحت إجراءات التسكين'
+
+    WHEN hst.buildingActionTypeID IN (2,49,55)
+        THEN N'ساكن'
+
+    WHEN hst.buildingActionTypeID IN (48,50,51,52,61)
+        THEN N'تحت إجراءات الإمهال'
+
+    WHEN hst.buildingActionTypeID = 24
+        THEN N'ساكن وممهل'
+
+    WHEN hst.buildingActionTypeID IN (54,56,57,58,59,60)
+        THEN N'تحت إجراءات الإخلاء'
+
+    WHEN hst.buildingActionTypeID = 3
+        THEN N'أخلى المنزل'
+
+    ELSE ISNULL(
+        hst.buildingActionTypeName_A,
+        N'لا يوجد إجراء سكن نشط'
+    )
+
+  END AS HousingStatus
 
         -- Display-only: prefer last action building; otherwise latest actual occupancy.
         -- Do not change LastActionID / LastActionTypeID / LastActionDate.
@@ -5147,6 +5792,71 @@ BEGIN
     LEFT JOIN Housing.BuildingActionType at
         ON at.buildingActionTypeID =
            a.buildingActionTypeID_FK
+
+		   OUTER APPLY
+(
+    SELECT TOP (1)
+
+        COALESCE(
+            w.LastActionTypeID,
+            w.ActionTypeID
+        ) AS CurrentActionTypeID
+
+    FROM Housing.V_WaitingList w
+
+    WHERE w.residentInfoID = rd.residentInfoID
+      AND w.IdaraId = @targetIdaraID
+
+    ORDER BY
+        CASE
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (54,56,57,58,59,60) THEN 1
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (48,50,51,52,61) THEN 2
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 24 THEN 3
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (2,49,55) THEN 4
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (45,46,47) THEN 5
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (27,38,39,40,41,43,44) THEN 6
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                IN (1,7,25,26,34,35) THEN 7
+
+            WHEN COALESCE(w.LastActionTypeID, w.ActionTypeID)
+                = 3 THEN 8
+
+            ELSE 9
+        END ASC,
+
+        COALESCE(
+            w.LastActionEntryDate,
+            w.LastActionDate,
+            w.ActionDate
+        ) DESC,
+
+        COALESCE(
+            w.LastActionID,
+            w.ActionID
+        ) DESC,
+
+        w.ActionID DESC
+
+) hs
+
+LEFT JOIN Housing.BuildingActionType hst
+    ON hst.buildingActionTypeID =
+       COALESCE(
+           hs.CurrentActionTypeID,
+           a.buildingActionTypeID_FK
+       )
 
     -- Populate the number for the current action building if the action has an ID only.
     LEFT JOIN Housing.BuildingDetails currentActionBuilding

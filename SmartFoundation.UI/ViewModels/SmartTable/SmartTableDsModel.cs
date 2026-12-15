@@ -66,6 +66,8 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public List<TableAction> RowActions { get; set; } = new();
 
         public bool Selectable { get; set; } = true;
+
+        public bool AllowMultipleSelection { get; set; } = false;
         public string? GroupBy { get; set; }
         public string? StorageKey { get; set; }
 

@@ -1,5 +1,4 @@
-
-CREATE PROCEDURE [Housing].[FinancialAuditForUserSP] 
+﻿CREATE PROCEDURE [Housing].[FinancialAuditForUserSP] 
 (
       @Action                               NVARCHAR(200)
     , @ActionID                             BIGINT          = NULL
@@ -25,6 +24,9 @@ CREATE PROCEDURE [Housing].[FinancialAuditForUserSP]
     , @hostName                             NVARCHAR(200)   = NULL
     , @GeneralPaymentID BIGINT = NULL
     , @GeneralRequestKey NVARCHAR(100) = NULL
+    , @GeneralRefundItemsJson NVARCHAR(MAX) = NULL
+    , @GeneralLinkItemsJson NVARCHAR(MAX) = NULL
+    , @GeneralCancelRefundIdsJson NVARCHAR(MAX) = NULL
 )
 
 AS
@@ -132,6 +134,14 @@ BEGIN
         BEGIN
             ;THROW 50001, N'العملية مطلوبة', 1;
         END
+
+        IF @GeneralRefundItemsJson IS NOT NULL
+           AND @Action <> N'INSERTGENERALBALANCEREFUND'
+            THROW 50001, N'بيانات دفعة الإعادة غير مسموحة لهذه العملية', 1;
+
+        IF @GeneralLinkItemsJson IS NOT NULL
+           AND @Action <> N'LINKGENERALBALANCETOBUILDING'
+            THROW 50001, N'بيانات دفعة الربط غير مسموحة لهذه العملية', 1;
 
    
 
@@ -1069,7 +1079,6 @@ BEGIN
 
     IF @GBResidentID IS NULL OR @GBResidentID <= 0
        OR @GBServiceID IS NULL OR @GBServiceID <= 0
-       OR @GeneralPaymentID IS NULL OR @GeneralPaymentID <= 0
        OR @IdaraID_INT IS NULL OR @IdaraID_INT <= 0
         THROW 50001, N'بيانات السداد أو المستفيد غير صحيحة', 1;
 
@@ -1081,6 +1090,121 @@ IF @GBPreciseAmount <= 0
 
 IF @GBPreciseAmount <> CONVERT(DECIMAL(38,18), @Amount_Decimal)
     THROW 50001, N'يجب إدخال المبلغ بالريال والهللة دون أجزاء أصغر من هللة', 1;
+
+    -- One refund document may allocate to 1..100 distinct source payments.
+    -- Legacy callers continue to pass @GeneralPaymentID + @Amount only.
+    -- Batch callers pass NULL for @GeneralPaymentID and a JSON array of
+    -- {"paymentID":"123","amount":"10.50"} objects plus the exact total.
+    DECLARE @GBRequested TABLE
+    (
+        PaymentID BIGINT NOT NULL PRIMARY KEY,
+        RequestedAmount DECIMAL(10,2) NOT NULL
+    );
+    DECLARE @GBItemCount INT;
+    DECLARE @GBMetadataPaymentID BIGINT;
+    DECLARE @GBItemsAudit NVARCHAR(MAX);
+
+    IF @GeneralRefundItemsJson IS NULL
+    BEGIN
+        IF @GeneralPaymentID IS NULL OR @GeneralPaymentID <= 0
+            THROW 50001, N'رقم السداد غير صحيح', 1;
+        IF @Amount_Decimal > 99999999.99
+            THROW 50001, N'مبلغ الإعادة يتجاوز سعة الحركة المالية', 1;
+        INSERT INTO @GBRequested(PaymentID, RequestedAmount)
+        VALUES (@GeneralPaymentID, @Amount_Decimal);
+    END
+    ELSE
+    BEGIN
+        IF @GeneralPaymentID IS NOT NULL
+            THROW 50001, N'لا يجوز الجمع بين السداد الفردي ودفعة الإعادة', 1;
+        IF DATALENGTH(@GeneralRefundItemsJson) > 32768
+           OR ISJSON(@GeneralRefundItemsJson) <> 1
+           OR LEFT(LTRIM(@GeneralRefundItemsJson), 1) <> N'['
+            THROW 50001, N'صيغة قائمة السدادات غير صحيحة أو تتجاوز الحد المسموح', 1;
+
+        IF (SELECT COUNT(*) FROM OPENJSON(@GeneralRefundItemsJson)) NOT BETWEEN 1 AND 100
+            THROW 50001, N'يجب اختيار من سداد واحد إلى 100 سداد', 1;
+
+        -- Reject scalar/array entries before attempting nested OPENJSON.
+        IF EXISTS (SELECT 1 FROM OPENJSON(@GeneralRefundItemsJson) WHERE [type] <> 5)
+            THROW 50001, N'صيغة أحد عناصر دفعة الإعادة غير صحيحة', 1;
+
+        -- Exactly one paymentID and one amount, both JSON strings or numbers.
+        IF EXISTS
+        (
+            SELECT 1
+            FROM OPENJSON(@GeneralRefundItemsJson) j
+            CROSS APPLY
+            (
+                SELECT COUNT(*) AS FieldCount,
+                       SUM(CASE WHEN f.[key] COLLATE Latin1_General_100_BIN2 = N'paymentID'
+                                     AND f.[type] IN (1,2) THEN 1 ELSE 0 END) AS IDCount,
+                       SUM(CASE WHEN f.[key] COLLATE Latin1_General_100_BIN2 = N'amount'
+                                     AND f.[type] IN (1,2) THEN 1 ELSE 0 END) AS AmountCount
+                FROM OPENJSON(j.[value]) f
+            ) v
+            WHERE v.FieldCount <> 2 OR ISNULL(v.IDCount,0) <> 1
+               OR ISNULL(v.AmountCount,0) <> 1
+        )
+            THROW 50001, N'يجب تحديد رقم السداد ومبلغه مرة واحدة لكل عنصر', 1;
+
+        DECLARE @GBRawItems TABLE
+        (
+            IDText NVARCHAR(4000) NULL,
+            AmountText NVARCHAR(4000) NULL
+        );
+        INSERT INTO @GBRawItems(IDText, AmountText)
+        SELECT JSON_VALUE(j.[value], N'$.paymentID'),
+               JSON_VALUE(j.[value], N'$.amount')
+        FROM OPENJSON(@GeneralRefundItemsJson) j;
+
+        -- Strict decimal text, no signs, exponent, whitespace or rounding.
+        IF EXISTS
+        (
+            SELECT 1 FROM @GBRawItems r
+            WHERE r.IDText IS NULL OR LEN(r.IDText) NOT BETWEEN 1 AND 19
+               OR DATALENGTH(r.IDText) <> 2 * LEN(r.IDText)
+               OR r.IDText COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9]%'
+               OR TRY_CONVERT(BIGINT, r.IDText) IS NULL
+               OR TRY_CONVERT(BIGINT, r.IDText) <= 0
+               OR r.AmountText IS NULL OR LEN(r.AmountText) NOT BETWEEN 1 AND 11
+               OR DATALENGTH(r.AmountText) <> 2 * LEN(r.AmountText)
+               OR r.AmountText COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9.]%'
+               OR LEFT(r.AmountText,1) = N'.' OR RIGHT(r.AmountText,1) = N'.'
+               OR LEN(r.AmountText) - LEN(REPLACE(r.AmountText,N'.',N'')) > 1
+               OR (CHARINDEX(N'.',r.AmountText) > 0
+                   AND LEN(r.AmountText) - CHARINDEX(N'.',r.AmountText) > 2)
+               OR TRY_CONVERT(DECIMAL(10,2), r.AmountText) IS NULL
+               OR TRY_CONVERT(DECIMAL(10,2), r.AmountText) <= 0
+        )
+            THROW 50001, N'أرقام السدادات أو مبالغ الدفعة غير صحيحة؛ المبلغ موجب وبحد أقصى منزلتين عشريتين', 1;
+
+        IF EXISTS
+        (
+            SELECT TRY_CONVERT(BIGINT, IDText)
+            FROM @GBRawItems
+            GROUP BY TRY_CONVERT(BIGINT, IDText)
+            HAVING COUNT(*) > 1
+        )
+            THROW 50001, N'لا يجوز تكرار السداد في دفعة الإعادة', 1;
+
+        INSERT INTO @GBRequested(PaymentID, RequestedAmount)
+        SELECT CONVERT(BIGINT, IDText), CONVERT(DECIMAL(10,2), AmountText)
+        FROM @GBRawItems;
+    END;
+
+    SELECT @GBItemCount = COUNT(*), @GBMetadataPaymentID = MIN(PaymentID)
+    FROM @GBRequested;
+
+    IF (SELECT SUM(CONVERT(DECIMAL(38,2), RequestedAmount)) FROM @GBRequested)
+        <> CONVERT(DECIMAL(38,2), @Amount_Decimal)
+        THROW 50001, N'إجمالي تفاصيل السدادات لا يطابق مبلغ مستند الإعادة', 1;
+
+    SELECT @GBItemsAudit =
+    (
+        SELECT PaymentID AS paymentID, RequestedAmount AS amount
+        FROM @GBRequested ORDER BY PaymentID FOR JSON PATH
+    );
 
     IF @GBRefundDate IS NULL
        OR @GBRefundDate > CONVERT(DATE, GETDATE())
@@ -1324,10 +1448,10 @@ IF @GBPreciseAmount <> CONVERT(DECIMAL(38,18), @Amount_Decimal)
       AND a.AllocationStatus = 1;
     
     -- الإجمالي المتاح بعد الإعادات والربط بالمباني
-    IF @GBPositive
-       - @GBOldRefunds
-       - @GBNewRefunds
-       - @GBBuildingAllocated < @Amount_Decimal
+    IF CONVERT(DECIMAL(28,2), @GBPositive)
+       - CONVERT(DECIMAL(28,2), @GBOldRefunds)
+       - CONVERT(DECIMAL(28,2), @GBNewRefunds)
+       - CONVERT(DECIMAL(28,2), @GBBuildingAllocated) < @Amount_Decimal
         THROW 50001, N'الرصيد العام المؤهل غير كافٍ', 1;
 
     -- توزيع الإعادات التاريخية FIFO،
@@ -1336,13 +1460,13 @@ IF @GBPreciseAmount <> CONVERT(DECIMAL(38,18), @Amount_Decimal)
     (
         SELECT
             paymentID,
-            Amount,
+            CONVERT(DECIMAL(28,2), Amount) AS Amount,
             ReferenceDate,
-            SUM(Amount) OVER
+            CONVERT(DECIMAL(28,2), SUM(Amount) OVER
             (
                 ORDER BY ReferenceDate, paymentID
                 ROWS UNBOUNDED PRECEDING
-            ) AS RunningGross
+            )) AS RunningGross
         FROM #GBMovements
         WHERE Amount > 0
     ),
@@ -1353,10 +1477,10 @@ IF @GBPreciseAmount <> CONVERT(DECIMAL(38,18), @Amount_Decimal)
             o.Amount,
             CASE
                 WHEN @GBOldRefunds <= o.RunningGross - o.Amount
-                    THEN CONVERT(DECIMAL(38,2), 0)
+                    THEN CONVERT(DECIMAL(28,2), 0)
                 WHEN @GBOldRefunds >= o.RunningGross
                     THEN o.Amount
-                ELSE @GBOldRefunds - (o.RunningGross - o.Amount)
+                ELSE CONVERT(DECIMAL(28,2), @GBOldRefunds) - (o.RunningGross - o.Amount)
             END AS LegacyUsed
         FROM OrderedPayments o
     ),
@@ -1394,10 +1518,10 @@ ExistingBuildingAllocations AS
     SELECT
     l.paymentID,
 
-    l.Amount
-      - l.LegacyUsed
-      - ISNULL(a.UsedAmount, 0)
-      - ISNULL(b.UsedAmount, 0) AS FreeAmount
+    CONVERT(DECIMAL(28,2), l.Amount)
+      - CONVERT(DECIMAL(28,2), l.LegacyUsed)
+      - CONVERT(DECIMAL(28,2), ISNULL(a.UsedAmount, 0))
+      - CONVERT(DECIMAL(28,2), ISNULL(b.UsedAmount, 0)) AS FreeAmount
 
 INTO #GBSlots
 
@@ -1417,14 +1541,17 @@ LEFT JOIN ExistingBuildingAllocations b
     )
         THROW 50001, N'تعارض في تخصيص المبالغ السابقة', 1;
 
-    IF NOT EXISTS
+    -- Every requested payment must belong to the eligible, locked source
+    -- set and have enough unconsumed balance. No redistribution or clipping.
+    IF EXISTS
     (
         SELECT 1
-        FROM #GBSlots
-        WHERE paymentID = @GeneralPaymentID
-          AND FreeAmount >= @Amount_Decimal
+        FROM @GBRequested q
+        LEFT JOIN #GBSlots s ON s.paymentID = q.PaymentID
+        WHERE s.paymentID IS NULL OR s.FreeAmount IS NULL
+           OR s.FreeAmount < q.RequestedAmount
     )
-        THROW 50001, N'المبلغ المطلوب يتجاوز المتاح للسداد المحدد', 1;
+        THROW 50001, N'أحد السدادات المحددة غير مؤهل أو أن المبلغ المطلوب يتجاوز المتاح له', 1;
 
     INSERT INTO Housing.UnallocatedPaymentRefund
     (
@@ -1470,15 +1597,16 @@ LEFT JOIN ExistingBuildingAllocations b
         PaymentID_FK,
         AllocatedAmount
     )
-    VALUES
-    (
-        @GBRefundID,
-        @GeneralPaymentID,
-        @Amount_Decimal
-    );
+    SELECT @GBRefundID, q.PaymentID, q.RequestedAmount
+    FROM @GBRequested q;
 
-    IF @@ROWCOUNT <> 1
-        THROW 50002, N'تعذر حفظ ربط الإعادة بالسداد', 1;
+    IF @@ROWCOUNT <> @GBItemCount
+        THROW 50002, N'تعذر حفظ جميع تفاصيل الإعادة', 1;
+
+    IF (SELECT SUM(CONVERT(DECIMAL(38,2), AllocatedAmount))
+        FROM Housing.UnallocatedPaymentRefundDetail
+        WHERE RefundID_FK = @GBRefundID) <> @Amount_Decimal
+        THROW 50002, N'إجمالي تفاصيل الإعادة المحفوظة غير متطابق', 1;
 
     -- One financial document and one signed accounting movement per RefundID.
     -- This must stay in the existing Masters_CRUD-owned transaction.
@@ -1571,11 +1699,14 @@ LEFT JOIN ExistingBuildingAllocations b
         @entryData,
         @hostName,
         2,
-        CONCAT(N'إعادة رصيد عام؛ RefundID=', @GBRefundID,
-               N'؛ OriginalPaymentID=', @GeneralPaymentID),
+        CASE WHEN @GBItemCount = 1 THEN
+            CONCAT(N'إعادة رصيد عام؛ RefundID=', @GBRefundID,
+                   N'؛ OriginalPaymentID=', @GBMetadataPaymentID)
+        ELSE CONCAT(N'إعادة رصيد عام جماعية؛ RefundID=', @GBRefundID,
+                    N'؛ PaymentsCount=', @GBItemCount) END,
         @GBRefundID
     FROM Housing.BuildingPayment p
-    WHERE p.paymentID = @GeneralPaymentID
+    WHERE p.paymentID = @GBMetadataPaymentID
       AND p.residentInfoID_FK = @GBResidentID
       AND p.BillChargeTypeID_FK = @GBServiceID
       AND p.IdaraId_FK = @IdaraID_INT
@@ -1613,7 +1744,9 @@ LEFT JOIN ExistingBuildingAllocations b
         @entryData,
         CONCAT(
             N'ResidentID=', @GBResidentID,
-            N'; SourcePaymentID=', @GeneralPaymentID,
+            N'; SourcePaymentID=', @GBMetadataPaymentID,
+            N'; PaymentsCount=', @GBItemCount,
+            N'; Items=', @GBItemsAudit,
             N'; ServiceID=', @GBServiceID,
             N'; Amount=', @Amount_Decimal,
             N'; DeductListID=', @GBDeductID,
@@ -1626,7 +1759,8 @@ LEFT JOIN ExistingBuildingAllocations b
 
     SELECT
         1 AS IsSuccessful,
-        N'تم تسجيل إعادة المبلغ وربطها بالسداد بنجاح' AS Message_;
+        CASE WHEN @GBItemCount = 1 THEN N'تم تسجيل إعادة المبلغ وربطها بالسداد بنجاح'
+             ELSE N'تم تسجيل الإعادة الجماعية وربطها بجميع السدادات بنجاح' END AS Message_;
 
     RETURN;
 END
@@ -1634,200 +1768,156 @@ END
 
 ELSE IF @Action = N'CANCELGENERALBALANCEREFUND'
 BEGIN
-    DECLARE @CRID BIGINT = @ActionID;
-    DECLARE @CReason NVARCHAR(MAX) =
-        NULLIF(LTRIM(RTRIM(@description)), N'');
-
-    DECLARE @CResident BIGINT;
-    DECLARE @CService INT;
-    DECLARE @CStatus TINYINT;
-    DECLARE @CAmount DECIMAL(18,2);
-    DECLARE @CAllocated DECIMAL(38,2);
-
-    DECLARE @CLedgerID BIGINT;
-    DECLARE @CLedgerAmount DECIMAL(10,2);
-    DECLARE @CDeductID INT;
-    DECLARE @CLedgerActive BIT;
-    DECLARE @CDeductActive BIT;
-    DECLARE @CLedgerType INT;
-    DECLARE @CLinkStatus INT;
-    DECLARE @CBuilding NVARCHAR(200);
-    DECLARE @CDeductType INT;
-    DECLARE @CPaymentType INT;
-
-    DECLARE @CLock INT;
-    DECLARE @CLockKey NVARCHAR(255);
-
-    IF @CRID IS NULL OR @CRID <= 0
-        THROW 50001, N'رقم الإعادة غير صحيح', 1;
+    DECLARE @CReason NVARCHAR(MAX) = NULLIF(LTRIM(RTRIM(@description)), N'');
+    DECLARE @CResident BIGINT, @CService INT, @CLock INT, @CLockKey NVARCHAR(255);
+    DECLARE @CCount INT;
+    DECLARE @CIds TABLE (RefundID BIGINT NOT NULL PRIMARY KEY);
+    DECLARE @CPlan TABLE
+    (
+        RefundID BIGINT NOT NULL PRIMARY KEY,
+        LedgerID BIGINT NOT NULL UNIQUE,
+        DeductID INT NOT NULL UNIQUE,
+        Amount DECIMAL(18,2) NOT NULL
+    );
 
     IF @IdaraID_INT IS NULL OR @IdaraID_INT <= 0
         THROW 50001, N'الإدارة غير صحيحة', 1;
-
     IF @CReason IS NULL OR LEN(@CReason) > 1000
         THROW 50001, N'سبب الإلغاء مطلوب وبحد أقصى 1000 حرف', 1;
-
     IF NULLIF(LTRIM(RTRIM(@entryData)), N'') IS NULL
         THROW 50001, N'بيانات المستخدم غير مكتملة', 1;
 
-    SELECT
-        @CResident = r.ResidentInfoID_FK,
-        @CService = r.BillChargeTypeID_FK
-    FROM Housing.UnallocatedPaymentRefund r
-    WHERE r.RefundID = @CRID
-      AND r.IdaraId_FK = @IdaraID_INT;
+    IF @GeneralCancelRefundIdsJson IS NULL
+    BEGIN
+        IF @ActionID IS NULL OR @ActionID <= 0
+            THROW 50001, N'رقم الإعادة غير صحيح', 1;
+        INSERT INTO @CIds VALUES (@ActionID);
+    END
+    ELSE
+    BEGIN
+        IF @ActionID IS NOT NULL
+            THROW 50001, N'لا تجمع بين رقم الإعادة الفردي وقائمة الإعادات', 1;
+        IF DATALENGTH(@GeneralCancelRefundIdsJson) > 16000
+           OR ISJSON(@GeneralCancelRefundIdsJson) <> 1
+           OR LEFT(LTRIM(@GeneralCancelRefundIdsJson), 1) <> N'['
+            THROW 50001, N'قائمة الإعادات غير صحيحة', 1;
+        IF (SELECT COUNT(*) FROM OPENJSON(@GeneralCancelRefundIdsJson)) NOT BETWEEN 1 AND 100
+            THROW 50001, N'حدد من 1 إلى 100 عملية إعادة', 1;
+        IF EXISTS
+        (
+            SELECT 1 FROM OPENJSON(@GeneralCancelRefundIdsJson) j
+            WHERE j.[type] NOT IN (1,2)
+               OR j.[value] COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9]%'
+               OR TRY_CONVERT(BIGINT,j.[value]) IS NULL
+               OR TRY_CONVERT(BIGINT,j.[value]) <= 0
+        ) THROW 50001, N'رقم إعادة غير صحيح في الدفعة', 1;
+        IF EXISTS
+        (
+            SELECT TRY_CONVERT(BIGINT,j.[value])
+            FROM OPENJSON(@GeneralCancelRefundIdsJson) j
+            GROUP BY TRY_CONVERT(BIGINT,j.[value]) HAVING COUNT(*) > 1
+        ) THROW 50001, N'رقم إعادة مكرر في الدفعة', 1;
+        INSERT INTO @CIds SELECT CONVERT(BIGINT,j.[value]) FROM OPENJSON(@GeneralCancelRefundIdsJson) j;
+    END;
+    SELECT @CCount = COUNT(*) FROM @CIds;
 
+    -- Resolve scope before obtaining the same transaction-owned lock as refund/link.
+    SELECT @CResident = r.ResidentInfoID_FK, @CService = r.BillChargeTypeID_FK
+    FROM Housing.UnallocatedPaymentRefund r
+    WHERE r.RefundID = (SELECT MIN(RefundID) FROM @CIds)
+      AND r.IdaraId_FK = @IdaraID_INT;
     IF @CResident IS NULL OR @CService IS NULL
         THROW 50001, N'الإعادة خارج نطاق الإدارة', 1;
-
     IF NOT EXISTS
     (
-        SELECT 1
-        FROM Housing.V_GetFullResidentDetails r
-        WHERE r.residentInfoID = @CResident
-          AND r.IdaraID = @IdaraID_INT
-    )
-        THROW 50001, N'المستفيد خارج نطاق الإدارة', 1;
+        SELECT 1 FROM Housing.V_GetFullResidentDetails r
+        WHERE r.residentInfoID = @CResident AND r.IdaraID = @IdaraID_INT
+    ) THROW 50001, N'المستفيد خارج نطاق الإدارة', 1;
 
-    -- نفس قفل تسجيل الإعادة
-    SET @CLockKey =
-        CONCAT(N'HUPR|', @IdaraID_INT,
-               N'|', @CResident,
-               N'|', @CService);
+    SET @CLockKey = CONCAT(N'HUPR|', @IdaraID_INT, N'|', @CResident, N'|', @CService);
+    EXEC @CLock = sys.sp_getapplock @Resource = @CLockKey,
+        @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;
+    IF @CLock < 0 THROW 50001, N'تعذر حجز السجل حاليًا', 1;
 
-    EXEC @CLock = sys.sp_getapplock
-        @Resource = @CLockKey,
-        @LockMode = N'Exclusive',
-        @LockOwner = N'Transaction',
-        @LockTimeout = 10000;
-
-    IF @CLock < 0
-        THROW 50001, N'تعذر حجز السجل حاليًا', 1;
-
-    SELECT
-        @CStatus = r.RefundStatus,
-        @CAmount = r.RefundAmount
-    FROM Housing.UnallocatedPaymentRefund r
-        WITH (UPDLOCK, HOLDLOCK)
-    WHERE r.RefundID = @CRID
-      AND r.ResidentInfoID_FK = @CResident
-      AND r.BillChargeTypeID_FK = @CService
-      AND r.IdaraId_FK = @IdaraID_INT;
-
-    IF @CStatus IS NULL
-        THROW 50001, N'سجل الإعادة غير موجود', 1;
-
-    IF @CStatus <> 1
-        THROW 50001, N'العملية ملغاة أو غير قابلة للإلغاء', 1;
-
-    SELECT @CAllocated =
-        ISNULL(SUM(CONVERT(DECIMAL(38,2), d.AllocatedAmount)), 0)
-    FROM Housing.UnallocatedPaymentRefundDetail d
-    WHERE d.RefundID_FK = @CRID;
-
-    IF @CAllocated <> @CAmount
-        THROW 50001, N'تفاصيل الإعادة غير متطابقة', 1;
-
-    SELECT
-        @CLedgerID = p.paymentID,
-        @CLedgerAmount = p.amount,
-        @CDeductID = p.deductListID_FK,
-        @CLedgerActive = p.buildingPayementActive,
-        @CDeductActive = d.deductActive,
-        @CLedgerType = p.buildingPaymentTypeID_FK,
-        @CLinkStatus = p.buildingPaymentLinkStatusID_FK,
-        @CBuilding = p.buildingDetailsID_FK,
-        @CDeductType = d.deductTypeID_FK,
-        @CPaymentType = d.paymentTypeID_FK
-    FROM Housing.BuildingPayment p
-        WITH (UPDLOCK, HOLDLOCK)
-    LEFT JOIN Housing.DeductList d
-        ON d.deductListID = p.deductListID_FK
-    WHERE p.UnallocatedRefundID_FK = @CRID
-      AND p.residentInfoID_FK = @CResident
-      AND p.BillChargeTypeID_FK = @CService
-      AND p.IdaraId_FK = @IdaraID_INT;
-
-    IF @CLedgerID IS NULL
-       OR @CDeductID IS NULL
-       OR @CLedgerAmount IS NULL
-       OR @CLedgerAmount <> -@CAmount
-       OR ISNULL(@CLedgerActive, 0) <> 1
-       OR ISNULL(@CDeductActive, 0) <> 1
-       OR ISNULL(@CLedgerType, 0) <> 4
-       OR ISNULL(@CLinkStatus, 0) <> 2
-       OR @CBuilding IS NOT NULL
-       OR ISNULL(@CDeductType, 0) <> 4
-       OR ISNULL(@CPaymentType, 0) <> 4
-        THROW 50001, N'الحركة المالية غير متطابقة؛ لا يمكن إلغاؤها', 1;
-
-    -- لا نعطل مستندًا مرتبطًا بحركات مالية أخرى
+    -- Revalidate the whole batch under lock; no financial writes before this finishes.
     IF EXISTS
     (
-        SELECT 1
-        FROM Housing.BuildingPayment p
-        WHERE p.deductListID_FK = @CDeductID
-          AND p.paymentID <> @CLedgerID
-    )
-        THROW 50001, N'المستند مرتبط بحركات مالية أخرى', 1;
-
-    UPDATE Housing.BuildingPayment
-    SET buildingPayementActive = 0
-    WHERE paymentID = @CLedgerID
-      AND UnallocatedRefundID_FK = @CRID
-      AND buildingPayementActive = 1;
-
-    IF @@ROWCOUNT <> 1
-        THROW 50001, N'تعذر تعطيل الحركة المالية', 1;
-
-    UPDATE Housing.DeductList
-    SET deductActive = 0
-    WHERE deductListID = @CDeductID
-      AND deductActive = 1;
-
-    IF @@ROWCOUNT <> 1
-        THROW 50001, N'تعذر تعطيل مستند الإعادة', 1;
-
-    UPDATE Housing.UnallocatedPaymentRefund
-    SET RefundStatus = 2,
-        CancellationReason = @CReason,
-        CancellationDate = SYSDATETIME(),
-        CancellationEntryData = @entryData
-    WHERE RefundID = @CRID
-      AND RefundStatus = 1
-      AND IdaraId_FK = @IdaraID_INT;
-
-    IF @@ROWCOUNT <> 1
-        THROW 50001, N'تعذر إلغاء سجل الإعادة', 1;
-
-    INSERT INTO dbo.AuditLog
+        SELECT 1 FROM @CIds i
+        LEFT JOIN Housing.UnallocatedPaymentRefund r WITH (UPDLOCK,HOLDLOCK)
+            ON r.RefundID = i.RefundID
+        WHERE r.RefundID IS NULL OR r.IdaraId_FK <> @IdaraID_INT
+           OR r.ResidentInfoID_FK <> @CResident OR r.BillChargeTypeID_FK <> @CService
+    ) THROW 50001, N'جميع الإعادات يجب أن تخص المستفيد والإدارة والخدمة نفسها', 1;
+    IF EXISTS
     (
-        TableName, ActionType, RecordID,
-        PerformedBy, Notes
-    )
-    VALUES
+        SELECT 1 FROM @CIds i JOIN Housing.UnallocatedPaymentRefund r WITH (UPDLOCK,HOLDLOCK)
+            ON r.RefundID = i.RefundID
+        WHERE r.RefundStatus <> 1 OR r.RefundAmount <= 0
+    ) THROW 50001, N'العملية ملغاة أو غير قابلة للإلغاء', 1;
+    IF EXISTS
     (
-        N'[Housing].[UnallocatedPaymentRefund],'
-        + N'[Housing].[BuildingPayment],[Housing].[DeductList]',
-        @Action,
-        @CRID,
-        @entryData,
-        CONCAT(
-            N'RefundID=', @CRID,
-            N'; LedgerPaymentID=', @CLedgerID,
-            N'; DeductListID=', @CDeductID,
-            N'; Amount=', @CAmount,
-            N'; Reason=', @CReason
-        )
-    );
+        SELECT 1 FROM @CIds i JOIN Housing.UnallocatedPaymentRefund r ON r.RefundID = i.RefundID
+        OUTER APPLY
+        (
+            SELECT SUM(CONVERT(DECIMAL(38,2),d.AllocatedAmount)) AS Total,
+                   MIN(d.AllocatedAmount) AS MinAmount
+            FROM Housing.UnallocatedPaymentRefundDetail d WITH (UPDLOCK,HOLDLOCK)
+            WHERE d.RefundID_FK = i.RefundID
+        ) x
+        WHERE x.Total IS NULL OR x.Total <> r.RefundAmount OR x.MinAmount <= 0
+    ) THROW 50001, N'تفاصيل الإعادة غير متطابقة', 1;
 
-    IF @tc = 0
-        COMMIT TRANSACTION;
+    -- One and only one ledger per refund, regardless of scope or activity.
+    IF EXISTS
+    (
+        SELECT 1 FROM @CIds i
+        WHERE (SELECT COUNT_BIG(*) FROM Housing.BuildingPayment p WITH (UPDLOCK,HOLDLOCK)
+               WHERE p.UnallocatedRefundID_FK = i.RefundID) <> 1
+    ) THROW 50001, N'عدد الحركات المالية المرتبطة بالإعادة غير صحيح', 1;
 
-    SELECT
-        1 AS IsSuccessful,
-        N'تم إلغاء الإعادة وأثرها المالي بنجاح' AS Message_;
+    INSERT INTO @CPlan (RefundID, LedgerID, DeductID, Amount)
+    SELECT i.RefundID, p.paymentID, d.deductListID, r.RefundAmount
+    FROM @CIds i
+    JOIN Housing.UnallocatedPaymentRefund r ON r.RefundID = i.RefundID
+    JOIN Housing.BuildingPayment p WITH (UPDLOCK,HOLDLOCK) ON p.UnallocatedRefundID_FK = i.RefundID
+    JOIN Housing.DeductList d WITH (UPDLOCK,HOLDLOCK) ON d.deductListID = p.deductListID_FK
+    WHERE p.residentInfoID_FK = @CResident AND p.BillChargeTypeID_FK = @CService
+      AND p.IdaraId_FK = @IdaraID_INT AND p.amount = -r.RefundAmount
+      AND p.buildingPayementActive = 1 AND d.deductActive = 1
+      AND p.buildingPaymentTypeID_FK = 4 AND p.buildingPaymentLinkStatusID_FK = 2
+      AND p.buildingDetailsID_FK IS NULL AND d.deductTypeID_FK = 4 AND d.paymentTypeID_FK = 4
+      AND (SELECT COUNT_BIG(*) FROM Housing.BuildingPayment other WITH (UPDLOCK,HOLDLOCK)
+           WHERE other.deductListID_FK = d.deductListID) = 1;
+    IF @@ROWCOUNT <> @CCount
+        THROW 50001, N'الحركة المالية غير متطابقة؛ لا يمكن إلغاؤها', 1;
 
+    UPDATE p SET buildingPayementActive = 0
+    FROM Housing.BuildingPayment p JOIN @CPlan c ON c.LedgerID = p.paymentID
+    WHERE p.UnallocatedRefundID_FK = c.RefundID AND p.buildingPayementActive = 1;
+    IF @@ROWCOUNT <> @CCount THROW 50001, N'تعذر تعطيل الحركات المالية', 1;
+    UPDATE d SET deductActive = 0
+    FROM Housing.DeductList d JOIN @CPlan c ON c.DeductID = d.deductListID
+    WHERE d.deductActive = 1;
+    IF @@ROWCOUNT <> @CCount THROW 50001, N'تعذر تعطيل مستندات الإعادة', 1;
+    UPDATE r SET RefundStatus = 2, CancellationReason = @CReason,
+        CancellationDate = SYSDATETIME(), CancellationEntryData = @entryData
+    FROM Housing.UnallocatedPaymentRefund r JOIN @CPlan c ON c.RefundID = r.RefundID
+    WHERE r.RefundStatus = 1 AND r.IdaraId_FK = @IdaraID_INT;
+    IF @@ROWCOUNT <> @CCount THROW 50001, N'تعذر إلغاء سجلات الإعادة', 1;
+
+    INSERT INTO dbo.AuditLog(TableName, ActionType, RecordID, PerformedBy, Notes)
+    SELECT N'[Housing].[UnallocatedPaymentRefund],[Housing].[BuildingPayment],[Housing].[DeductList]',
+        @Action, c.RefundID, @entryData,
+        CONCAT(N'RefundID=',c.RefundID,N'; LedgerPaymentID=',c.LedgerID,
+               N'; DeductListID=',c.DeductID,N'; Amount=',c.Amount,N'; Reason=',@CReason,
+               N'; BatchCount=',@CCount,N'; Host=',@hostName)
+    FROM @CPlan c;
+    IF @@ROWCOUNT <> @CCount THROW 50001, N'تعذر تسجيل تدقيق الإلغاء', 1;
+
+    IF @tc = 0 COMMIT TRANSACTION;
+    SELECT 1 AS IsSuccessful,
+        CASE WHEN @CCount = 1 THEN N'تم إلغاء الإعادة وأثرها المالي بنجاح'
+             ELSE N'تم إلغاء جميع الإعادات المحددة وأثرها المالي بنجاح' END AS Message_;
     RETURN;
 END
 
@@ -1853,7 +1943,6 @@ BEGIN
     DECLARE @LBNewRefunds DECIMAL(38,2) = 0;
     DECLARE @LBRefundDetails DECIMAL(38,2) = 0;
     DECLARE @LBTransfers DECIMAL(38,2) = 0;
-    DECLARE @LBSourceFree DECIMAL(38,2);
     DECLARE @LBLockName NVARCHAR(255);
     DECLARE @LBLockResult INT;
     DECLARE @LBDeductID INT;
@@ -1868,7 +1957,6 @@ BEGIN
 
     IF @LBResidentID IS NULL OR @LBResidentID <= 0
        OR @LBServiceID IS NULL OR @LBServiceID <= 0
-       OR @LBSourceID IS NULL OR @LBSourceID <= 0
        OR @LBTargetID IS NULL OR @LBTargetID <= 0
        OR @IdaraID_INT IS NULL OR @IdaraID_INT <= 0
         THROW 50001, N'بيانات المستفيد أو السداد أو المبنى غير صحيحة', 1;
@@ -1882,6 +1970,109 @@ BEGIN
     IF @Amount_Decimal > 99999999.99
         THROW 50001, N'مبلغ التحويل يتجاوز سعة الحركة المحاسبية', 1;
 
+    DECLARE @LBRequested TABLE
+    (
+        PaymentID BIGINT NOT NULL PRIMARY KEY,
+        RequestedAmount DECIMAL(10,2) NOT NULL
+    );
+    DECLARE @LBItemCount INT;
+
+    IF @GeneralLinkItemsJson IS NULL
+    BEGIN
+        IF @GeneralPaymentID IS NULL OR @GeneralPaymentID <= 0
+            THROW 50001, N'رقم السداد غير صحيح', 1;
+        IF @Amount_Decimal > 99999999.99
+            THROW 50001, N'مبلغ الربط يتجاوز سعة الحركة المالية', 1;
+        INSERT INTO @LBRequested(PaymentID, RequestedAmount)
+        VALUES (@GeneralPaymentID, @Amount_Decimal);
+    END
+    ELSE
+    BEGIN
+        IF @GeneralPaymentID IS NOT NULL
+            THROW 50001, N'لا يجوز الجمع بين السداد الفردي ودفعة الربط', 1;
+        IF DATALENGTH(@GeneralLinkItemsJson) > 32768
+           OR ISJSON(@GeneralLinkItemsJson) <> 1
+           OR LEFT(LTRIM(@GeneralLinkItemsJson), 1) <> N'['
+            THROW 50001, N'صيغة قائمة السدادات غير صحيحة أو تتجاوز الحد المسموح', 1;
+
+        IF (SELECT COUNT(*) FROM OPENJSON(@GeneralLinkItemsJson)) NOT BETWEEN 1 AND 100
+            THROW 50001, N'يجب اختيار من سداد واحد إلى 100 سداد', 1;
+
+        -- Reject scalar/array entries before attempting nested OPENJSON.
+        IF EXISTS (SELECT 1 FROM OPENJSON(@GeneralLinkItemsJson) WHERE [type] <> 5)
+            THROW 50001, N'صيغة أحد عناصر دفعة الربط غير صحيحة', 1;
+
+        -- Exactly one paymentID and one amount, both JSON strings or numbers.
+        IF EXISTS
+        (
+            SELECT 1
+            FROM OPENJSON(@GeneralLinkItemsJson) j
+            CROSS APPLY
+            (
+                SELECT COUNT(*) AS FieldCount,
+                       SUM(CASE WHEN f.[key] COLLATE Latin1_General_100_BIN2 = N'paymentID'
+                                     AND f.[type] IN (1,2) THEN 1 ELSE 0 END) AS IDCount,
+                       SUM(CASE WHEN f.[key] COLLATE Latin1_General_100_BIN2 = N'amount'
+                                     AND f.[type] IN (1,2) THEN 1 ELSE 0 END) AS AmountCount
+                FROM OPENJSON(j.[value]) f
+            ) v
+            WHERE v.FieldCount <> 2 OR ISNULL(v.IDCount,0) <> 1
+               OR ISNULL(v.AmountCount,0) <> 1
+        )
+            THROW 50001, N'يجب تحديد رقم السداد ومبلغه مرة واحدة لكل عنصر', 1;
+
+        DECLARE @LBRawItems TABLE
+        (
+            IDText NVARCHAR(4000) NULL,
+            AmountText NVARCHAR(4000) NULL
+        );
+        INSERT INTO @LBRawItems(IDText, AmountText)
+        SELECT JSON_VALUE(j.[value], N'$.paymentID'),
+               JSON_VALUE(j.[value], N'$.amount')
+        FROM OPENJSON(@GeneralLinkItemsJson) j;
+
+        -- Strict decimal text, no signs, exponent, whitespace or rounding.
+        IF EXISTS
+        (
+            SELECT 1 FROM @LBRawItems r
+            WHERE r.IDText IS NULL OR LEN(r.IDText) NOT BETWEEN 1 AND 19
+               OR DATALENGTH(r.IDText) <> 2 * LEN(r.IDText)
+               OR r.IDText COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9]%'
+               OR TRY_CONVERT(BIGINT, r.IDText) IS NULL
+               OR TRY_CONVERT(BIGINT, r.IDText) <= 0
+               OR r.AmountText IS NULL OR LEN(r.AmountText) NOT BETWEEN 1 AND 11
+               OR DATALENGTH(r.AmountText) <> 2 * LEN(r.AmountText)
+               OR r.AmountText COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9.]%'
+               OR LEFT(r.AmountText,1) = N'.' OR RIGHT(r.AmountText,1) = N'.'
+               OR LEN(r.AmountText) - LEN(REPLACE(r.AmountText,N'.',N'')) > 1
+               OR (CHARINDEX(N'.',r.AmountText) > 0
+                   AND LEN(r.AmountText) - CHARINDEX(N'.',r.AmountText) > 2)
+               OR TRY_CONVERT(DECIMAL(10,2), r.AmountText) IS NULL
+               OR TRY_CONVERT(DECIMAL(10,2), r.AmountText) <= 0
+        )
+            THROW 50001, N'أرقام السدادات أو مبالغ الدفعة غير صحيحة؛ المبلغ موجب وبحد أقصى منزلتين عشريتين', 1;
+
+        IF EXISTS
+        (
+            SELECT TRY_CONVERT(BIGINT, IDText)
+            FROM @LBRawItems
+            GROUP BY TRY_CONVERT(BIGINT, IDText)
+            HAVING COUNT(*) > 1
+        )
+            THROW 50001, N'لا يجوز تكرار السداد في دفعة الربط', 1;
+
+        INSERT INTO @LBRequested(PaymentID, RequestedAmount)
+        SELECT CONVERT(BIGINT, IDText), CONVERT(DECIMAL(10,2), AmountText)
+        FROM @LBRawItems;
+    END;
+
+    SELECT @LBItemCount = COUNT(*)
+    FROM @LBRequested;
+
+    IF (SELECT SUM(CONVERT(DECIMAL(38,2), RequestedAmount)) FROM @LBRequested)
+        <> CONVERT(DECIMAL(38,2), @Amount_Decimal)
+        THROW 50001, N'إجمالي تفاصيل السدادات لا يطابق مبلغ مستند الربط', 1;
+
     IF @LBDate IS NULL OR @LBDate > CONVERT(DATE, GETDATE())
         THROW 50001, N'تاريخ التحويل غير صحيح', 1;
 
@@ -1890,6 +2081,37 @@ BEGIN
        OR @LBRequestKey IS NULL
        OR NULLIF(LTRIM(RTRIM(@entryData)), N'') IS NULL
         THROW 50001, N'مرجع التحويل أو تفاصيله أو بيانات الطلب غير مكتملة', 1;
+
+    -- Independent journal documents/keys for each source. First row retains the
+    -- original request key and reference. Remaining rows are deterministically derived.
+    -- A batch retry cannot insert duplicate allocations; all keys are checked before writes.
+    DECLARE @LBBatchKey UNIQUEIDENTIFIER = @LBRequestKey;
+    DECLARE @LBBatchReference NVARCHAR(200) = @LBReference;
+    DECLARE @LBPlan TABLE
+    (
+        RowNo INT NOT NULL PRIMARY KEY,
+        PaymentID BIGINT NOT NULL UNIQUE,
+        RequestedAmount DECIMAL(10,2) NOT NULL,
+        ItemReference NVARCHAR(50) NOT NULL UNIQUE,
+        ItemKey UNIQUEIDENTIFIER NOT NULL UNIQUE
+    );
+    IF @LBItemCount > 1 AND LEN(@LBBatchReference) > 46
+        THROW 50001, N'مرجع الربط الجماعي لا يتجاوز 46 حرفًا', 1;
+
+    ;WITH Numbered AS
+    (
+        SELECT PaymentID, RequestedAmount,
+               ROW_NUMBER() OVER (ORDER BY PaymentID) AS RowNo
+        FROM @LBRequested
+    )
+    INSERT INTO @LBPlan(RowNo, PaymentID, RequestedAmount, ItemReference, ItemKey)
+    SELECT RowNo, PaymentID, RequestedAmount,
+           CASE WHEN RowNo = 1 THEN @LBBatchReference
+                ELSE CONCAT(@LBBatchReference, N'-', RIGHT(N'000' + CONVERT(NVARCHAR(3), RowNo), 3)) END,
+           CASE WHEN RowNo = 1 THEN @LBBatchKey
+                ELSE CONVERT(UNIQUEIDENTIFIER, CONVERT(BINARY(16), HASHBYTES('SHA2_256',
+                    CONCAT(N'HFA-LINK|', CONVERT(NVARCHAR(36), @LBBatchKey), N'|', PaymentID)))) END
+    FROM Numbered;
 
     IF NOT EXISTS (
         SELECT 1 FROM Housing.V_GetFullResidentDetails r
@@ -1946,43 +2168,19 @@ BEGIN
 
     IF EXISTS (
         SELECT 1 FROM Housing.GeneralBalanceBuildingAllocation a WITH (UPDLOCK, HOLDLOCK)
-        WHERE a.RequestKey = @LBRequestKey
+        JOIN @LBPlan q ON q.ItemKey = a.RequestKey
     )
         THROW 50001, N'تم تسجيل طلب الربط مسبقًا', 1;
 
     IF EXISTS (
         SELECT 1 FROM Housing.GeneralBalanceBuildingAllocation a WITH (UPDLOCK, HOLDLOCK)
+        JOIN @LBPlan q ON UPPER(LTRIM(RTRIM(a.AllocationReference))) = UPPER(q.ItemReference)
         WHERE a.ResidentInfoID_FK = @LBResidentID
           AND a.IdaraID_FK = @IdaraID_INT
           AND a.BillChargeTypeID_FK = @LBServiceID
           AND a.AllocationStatus = 1
-          AND UPPER(LTRIM(RTRIM(a.AllocationReference))) = UPPER(@LBReference)
     )
         THROW 50001, N'مرجع التحويل مستخدم مسبقًا لهذا المستفيد والخدمة', 1;
-
-    SELECT
-        @LBGeneralNo = p.generalNo_FK,
-        @LBIDNumber = p.IDNumber,
-        @LBRankName = p.rankNameA,
-        @LBUnitID = p.unitID,
-        @LBUserName = p.userName
-    FROM Housing.BuildingPayment p WITH (UPDLOCK, HOLDLOCK)
-    JOIN Housing.DeductList d WITH (HOLDLOCK)
-      ON d.deductListID = p.deductListID_FK
-    WHERE p.paymentID = @LBSourceID
-      AND p.residentInfoID_FK = @LBResidentID
-      AND p.BillChargeTypeID_FK = @LBServiceID
-      AND p.IdaraId_FK = @IdaraID_INT
-      AND p.buildingPaymentLinkStatusID_FK = 2
-      AND NULLIF(LTRIM(RTRIM(p.buildingDetailsID_FK)), N'') IS NULL
-      AND p.buildingPayementActive = 1
-      AND d.deductActive = 1
-      AND p.UnallocatedRefundID_FK IS NULL
-      AND p.buildingPaymentTypeID_FK <> 7
-      AND p.amount > 0;
-
-    IF @@ROWCOUNT <> 1
-        THROW 50001, N'السداد الأصلي غير متاح للربط', 1;
 
     SELECT @LBFirstOccupancy = MIN(CONVERT(DATE, a.buildingActionDate))
     FROM Housing.BuildingAction a
@@ -2121,20 +2319,23 @@ BEGIN
       AND a.IdaraID_FK = @IdaraID_INT
       AND a.AllocationStatus = 1;
 
-    IF @LBPositive - @LBOldRefunds - @LBNewRefunds - @LBTransfers < @Amount_Decimal
+    IF CONVERT(DECIMAL(28,2), @LBPositive)
+       - CONVERT(DECIMAL(28,2), @LBOldRefunds)
+       - CONVERT(DECIMAL(28,2), @LBNewRefunds)
+       - CONVERT(DECIMAL(28,2), @LBTransfers) < @Amount_Decimal
         THROW 50001, N'الرصيد العام المؤهل غير كافٍ لعملية الربط', 1;
 
     ;WITH OrderedPayments AS (
-        SELECT paymentID, Amount, ReferenceDate,
-               SUM(Amount) OVER (ORDER BY ReferenceDate, paymentID ROWS UNBOUNDED PRECEDING) AS RunningGross
+        SELECT paymentID, CONVERT(DECIMAL(28,2), Amount) AS Amount, ReferenceDate,
+               CONVERT(DECIMAL(28,2), SUM(Amount) OVER (ORDER BY ReferenceDate, paymentID ROWS UNBOUNDED PRECEDING)) AS RunningGross
         FROM #LBMovements WHERE Amount > 0
     ),
     LegacyAllocation AS (
         SELECT paymentID, Amount,
                CASE
-                   WHEN @LBOldRefunds <= RunningGross - Amount THEN CONVERT(DECIMAL(38,2),0)
+                   WHEN @LBOldRefunds <= RunningGross - Amount THEN CONVERT(DECIMAL(28,2),0)
                    WHEN @LBOldRefunds >= RunningGross THEN Amount
-                   ELSE @LBOldRefunds - (RunningGross - Amount)
+                   ELSE CONVERT(DECIMAL(28,2), @LBOldRefunds) - (RunningGross - Amount)
                END AS LegacyUsed
         FROM OrderedPayments
     ),
@@ -2160,8 +2361,9 @@ BEGIN
         GROUP BY a.SourcePaymentID_FK
     )
     SELECT l.paymentID,
-           l.Amount - l.LegacyUsed
-           - ISNULL(r.UsedAmount,0) - ISNULL(b.UsedAmount,0) AS FreeAmount
+           CONVERT(DECIMAL(28,2), l.Amount) - CONVERT(DECIMAL(28,2), l.LegacyUsed)
+           - CONVERT(DECIMAL(28,2), ISNULL(r.UsedAmount,0))
+           - CONVERT(DECIMAL(28,2), ISNULL(b.UsedAmount,0)) AS FreeAmount
     INTO #LBSlots
     FROM LegacyAllocation l
     LEFT JOIN NewRefundAllocation r ON r.PaymentID_FK = l.paymentID
@@ -2170,9 +2372,45 @@ BEGIN
     IF EXISTS (SELECT 1 FROM #LBSlots WHERE FreeAmount < 0)
         THROW 50001, N'تعارض مالي: سداد مستخدم بأكثر من رصيده', 1;
 
-    SELECT @LBSourceFree = s.FreeAmount FROM #LBSlots s WHERE s.paymentID = @LBSourceID;
-    IF @LBSourceFree IS NULL OR @LBSourceFree < @Amount_Decimal
-        THROW 50001, N'المبلغ المطلوب يتجاوز المتاح للسداد المختار', 1;
+    -- Validate ALL selected source slots before creating any journal movements.
+    IF EXISTS (
+        SELECT 1 FROM @LBPlan q
+        LEFT JOIN #LBSlots s ON s.paymentID = q.PaymentID
+        WHERE s.paymentID IS NULL OR s.FreeAmount IS NULL OR s.FreeAmount < q.RequestedAmount
+    )
+        THROW 50001, N'أحد السدادات المحددة غير مؤهل أو يتجاوز المبلغ المتاح له', 1;
+
+    DECLARE @LBRowNo INT = 1;
+    DECLARE @LBItemAmount DECIMAL(10,2);
+    WHILE @LBRowNo <= @LBItemCount
+    BEGIN
+        SELECT @LBSourceID = PaymentID, @LBItemAmount = RequestedAmount,
+               @LBReference = ItemReference, @LBRequestKey = ItemKey
+        FROM @LBPlan WHERE RowNo = @LBRowNo;
+
+    SELECT
+        @LBGeneralNo = p.generalNo_FK,
+        @LBIDNumber = p.IDNumber,
+        @LBRankName = p.rankNameA,
+        @LBUnitID = p.unitID,
+        @LBUserName = p.userName
+    FROM Housing.BuildingPayment p WITH (UPDLOCK, HOLDLOCK)
+    JOIN Housing.DeductList d WITH (HOLDLOCK)
+      ON d.deductListID = p.deductListID_FK
+    WHERE p.paymentID = @LBSourceID
+      AND p.residentInfoID_FK = @LBResidentID
+      AND p.BillChargeTypeID_FK = @LBServiceID
+      AND p.IdaraId_FK = @IdaraID_INT
+      AND p.buildingPaymentLinkStatusID_FK = 2
+      AND NULLIF(LTRIM(RTRIM(p.buildingDetailsID_FK)), N'') IS NULL
+      AND p.buildingPayementActive = 1
+      AND d.deductActive = 1
+      AND p.UnallocatedRefundID_FK IS NULL
+      AND p.buildingPaymentTypeID_FK <> 7
+      AND p.amount > 0;
+
+    IF @@ROWCOUNT <> 1
+        THROW 50001, N'السداد الأصلي غير متاح للربط', 1;
 
     -- مستند مالي واحد وحركتا نقل متقابلتان؛ إجمالي التحويل النقدي = صفر.
     INSERT INTO Housing.DeductList
@@ -2206,7 +2444,7 @@ BEGIN
     (
         7, @LBGeneralNo, @LBIDNumber, @LBResidentID,
         @LBRankName, @LBUnitID, @LBUserName, NULL,
-        CONVERT(DECIMAL(10,2), -@Amount_Decimal),
+        CONVERT(DECIMAL(10,2), -@LBItemAmount),
         @LBDeductID, 1, @LBServiceID,
         @IdaraID_INT, GETDATE(), @entryData, @hostName,
         2, CONCAT(N'تحويل إلى مبنى؛ OriginalPaymentID=', @LBSourceID)
@@ -2226,7 +2464,7 @@ BEGIN
     (
         7, @LBGeneralNo, @LBIDNumber, @LBResidentID,
         @LBRankName, @LBUnitID, @LBUserName, CONVERT(NVARCHAR(30), @LBTargetID),
-        CONVERT(DECIMAL(10,2), @Amount_Decimal),
+        CONVERT(DECIMAL(10,2), @LBItemAmount),
         @LBDeductID, 1, @LBServiceID,
         @IdaraID_INT, GETDATE(), @entryData, @hostName,
         1, CONCAT(N'تحويل من رصيد عام؛ OriginalPaymentID=', @LBSourceID)
@@ -2247,7 +2485,7 @@ BEGIN
     (
         @LBSourceID, @LBTargetID,
         @LBResidentID, @LBServiceID, @IdaraID_INT,
-        @Amount_Decimal, @LBReference, @LBDetails, @LBRequestKey,
+        @LBItemAmount, @LBReference, @LBDetails, @LBRequestKey,
         1,
         @LBSourceMovementID, @LBTargetMovementID, @LBDeductID,
         SYSDATETIME(), @entryData, @hostName
@@ -2262,14 +2500,21 @@ BEGIN
         @Action, @LBAllocationID, @entryData,
         CONCAT(N'SourcePaymentID=', @LBSourceID,
                N'; TargetBuildingID=', @LBTargetID,
-               N'; Amount=', @Amount_Decimal,
+               N'; Amount=', @LBItemAmount,
                N'; DeductListID=', @LBDeductID,
                N'; SourceMovementID=', @LBSourceMovementID,
-               N'; TargetMovementID=', @LBTargetMovementID)
+               N'; TargetMovementID=', @LBTargetMovementID,
+               N'; BatchRequestKey=', CONVERT(NVARCHAR(36), @LBBatchKey),
+               N'; BatchRow=', @LBRowNo, N'; BatchCount=', @LBItemCount)
     );
 
+        SET @LBRowNo += 1;
+    END;
+
     IF @tc = 0 COMMIT TRANSACTION;
-    SELECT 1 AS IsSuccessful, N'تم ربط الرصيد العام بالمبنى بنجاح' AS Message_;
+    SELECT 1 AS IsSuccessful,
+        CASE WHEN @GeneralLinkItemsJson IS NULL THEN N'تم ربط الرصيد العام بالمبنى بنجاح'
+             ELSE N'تم ربط جميع السدادات المحددة بالمبنى بنجاح' END AS Message_;
     RETURN;
 END
     

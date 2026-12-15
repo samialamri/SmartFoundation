@@ -1,7 +1,7 @@
-CREATE TABLE [dbo].[Menu] (
+﻿CREATE TABLE [dbo].[Menu] (
     [menuID]          BIGINT          IDENTITY (1, 1) NOT NULL,
-    [menuName_A]      NVARCHAR (100)  NULL,
-    [menuName_E]      NVARCHAR (100)  NULL,
+    [menuName_A]      NVARCHAR (1000) NULL,
+    [menuName_E]      NVARCHAR (1000) NULL,
     [menuDescription] NVARCHAR (4000) NULL,
     [parentMenuID_FK] INT             NULL,
     [menuLink]        NVARCHAR (1000) NULL,
@@ -13,6 +13,8 @@ CREATE TABLE [dbo].[Menu] (
     CONSTRAINT [PK_Menu] PRIMARY KEY CLUSTERED ([menuID] ASC),
     CONSTRAINT [FK_Menu_Program] FOREIGN KEY ([programID_FK]) REFERENCES [dbo].[Program] ([programID])
 );
+
+
 
 
 GO

@@ -1,4 +1,6 @@
-CREATE USER [KFMCMODA\Administrator] WITHOUT LOGIN;
+﻿CREATE USER [KFMCMODA\Administrator] FOR LOGIN [KFMCMODA\Administrator];
+
+
 
 
 GO

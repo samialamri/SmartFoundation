@@ -470,7 +470,7 @@ BEGIN
                   buildingActionTypeID_FK, residentInfoID_FK, generalNo_FK
                 , buildingActionDecisionNo, buildingActionDecisionDate
                 , buildingDetailsID_FK, buildingDetailsNo
-                , buildingActionExtraType1, buildingActionExtraType2
+                , buildingActionExtraType1, buildingActionExtraType2,buildingActionExtraDate3
                 , buildingActionActive, buildingActionNote, buildingActionParentID
                 , AssignPeriodID_FK, InAssignPeriod, HistoricalOccupentDate
                 , IdaraId_FK, entryData, hostName
@@ -480,7 +480,7 @@ BEGIN
                   45, @HistResidentID, @HistGeneralNo
                 , @HistDecisionNo, @HistDecisionDate
                 , @HistBuildingID, @HistHouseNo
-                , @HistClassID, @HistOrderTypeID
+                , @HistClassID, @HistOrderTypeID,@OccupentDate
                 , 1, @Notes, @HistParentID
                 , @HistPeriodID, 0, @HistDate
                 , @IdaraID_INT, @entryData, @hostName

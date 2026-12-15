@@ -96,6 +96,12 @@ namespace SmartFoundation.UI.ViewModels.SmartAccordion
         public List<SmartAccordionFieldMap> DetailFields { get; set; } = new();
         public bool LoadOnPageReady { get; set; } = false;
         public bool ReloadOnDrawerOpen { get; set; } = true;
+
+        public bool AllowMultipleContexts { get; set; } = false;
+
+        public string? MultiContextAmountField { get; set; }
+
+        public List<string> MultiContextDetailFields { get; set; } = new();
     }
 
     public sealed class SmartAccordionFieldMap

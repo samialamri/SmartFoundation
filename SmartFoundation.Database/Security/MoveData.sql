@@ -6,6 +6,8 @@
 
 
 
+
+
 GO
 GRANT EXECUTE
     ON SCHEMA::[MoveData] TO [SAMIDEV];

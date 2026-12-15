@@ -77,6 +77,37 @@
             : value;
     }
 
+    string HousingStatusClass(string? status)
+    {
+        return status?.Trim() switch
+        {
+            "مدرج بقائمة الانتظار"
+                => "housing-waiting",
+
+            "تحت إجراءات التخصيص"
+                => "housing-allocation",
+
+            "تحت إجراءات التسكين"
+                => "housing-assignment",
+
+            "ساكن"
+                => "housing-occupied",
+
+            "تحت إجراءات الإمهال"
+                => "housing-extend",
+
+            "ساكن وممهل"
+                => "housing-extended",
+
+            "تحت إجراءات الإخلاء"
+                => "housing-exit",
+
+            "أخلى المنزل"
+                => "housing-vacated",
+
+            _ => "housing-other"
+        };
+    }
 
     long startRow =
         Model.TotalRows <= 0
@@ -617,6 +648,62 @@ string? fifthStatValue = null;
             background: #f8fafc;
             color: #64748b;
         }
+
+                /* Housing Status Colors */
+
+                .fin-chip.housing-waiting {
+                    color: #475569;
+                    background: #f1f5f9;
+                    border-color: #cbd5e1;
+                }
+
+                .fin-chip.housing-allocation {
+                    color: #7c3aed;
+                    background: #f5f3ff;
+                    border-color: #ddd6fe;
+                }
+
+                .fin-chip.housing-assignment {
+                    color: #1d4ed8;
+                    background: #eff6ff;
+                    border-color: #bfdbfe;
+                }
+
+                .fin-chip.housing-occupied {
+                    color: #15803d;
+                    background: #f0fdf4;
+                    border-color: #bbf7d0;
+                }
+
+                .fin-chip.housing-extend {
+                    color: #c2410c;
+                    background: #fff7ed;
+                    border-color: #fed7aa;
+                }
+
+                .fin-chip.housing-extended {
+                    color: #a16207;
+                    background: #fefce8;
+                    border-color: #fde68a;
+                }
+
+                .fin-chip.housing-exit {
+                    color: #b91c1c;
+                    background: #fef2f2;
+                    border-color: #fecaca;
+                }
+
+                .fin-chip.housing-vacated {
+                    color: #334155;
+                    background: #e2e8f0;
+                    border-color: #94a3b8;
+                }
+
+                .fin-chip.housing-other {
+                    color: #64748b;
+                    background: #f8fafc;
+                    border-color: #e2e8f0;
+                }
 
 
         .fin-empty {
@@ -1248,6 +1335,8 @@ string? fifthStatValue = null;
 
                             <th>#</th>
 
+                            <th>رقم الهوية</th>
+
                             <th>الرقم العام</th>
 
                             <th>الرتبة</th>
@@ -1339,6 +1428,8 @@ string? fifthStatValue = null;
                                 <td class="fin-index">
                                     @row.RowNo
                                 </td>
+
+                                    <td>@row.NationalID</td>
 
 
                                 <td>
@@ -1484,15 +1575,15 @@ string? fifthStatValue = null;
                                 }
 
 
-                                <td>
+                                    <td>
 
-                                    <span class="fin-chip">
+                                        <span class="fin-chip @HousingStatusClass(row.HousingStatus)">
 
-                                        @Display(row.HousingStatus)
+                                            @Display(row.HousingStatus)
 
-                                    </span>
+                                        </span>
 
-                                </td>
+                                    </td>
 
 
                                 <td>

@@ -1,4 +1,4 @@
-CREATE   PROCEDURE [Housing].[GenerateFixedServiceBillsForResidentPeriod]
+﻿CREATE   PROCEDURE [Housing].[GenerateFixedServiceBillsForResidentPeriod]
 (
       @ResidentInfoID BIGINT
     , @GeneralNo BIGINT
@@ -129,12 +129,52 @@ BEGIN
             JOIN Housing.MeterServiceType serviceType
               ON serviceType.meterServiceTypeActive = 1
              AND (@MeterServiceTypeID IS NULL OR serviceType.meterServiceTypeID = @MeterServiceTypeID)
-            JOIN Housing.MeterServiceTypeLinkedWithIdara serviceLink
-              ON serviceLink.MeterServiceTypeID_FK = serviceType.meterServiceTypeID
-             AND serviceLink.Idara_FK = @IdaraID
-             AND (serviceLink.MeterServiceTypeLinkedWithIdaraActive = 1 OR serviceLink.MeterServiceTypeLinkedWithIdaraEndDate IS NOT NULL)
-             AND (serviceLink.MeterServiceTypeLinkedWithIdaraStartDate IS NULL OR CAST(serviceLink.MeterServiceTypeLinkedWithIdaraStartDate AS date) <= dayRow.BillDay)
-             AND (serviceLink.MeterServiceTypeLinkedWithIdaraEndDate IS NULL OR CAST(serviceLink.MeterServiceTypeLinkedWithIdaraEndDate AS date) >= dayRow.BillDay)
+            /* FIX_GLOBAL_SERVICE_PRIORITY_V1 */
+            CROSS APPLY
+            (
+                SELECT TOP (1)
+                    sl.MeterServiceTypeLinkedWithIdaraID
+
+                FROM Housing.MeterServiceTypeLinkedWithIdara sl
+
+                WHERE sl.MeterServiceTypeID_FK =
+                      serviceType.meterServiceTypeID
+
+                  AND
+                  (
+                      sl.Idara_FK = @IdaraID
+                      OR sl.Idara_FK IS NULL
+                  )
+
+                  AND
+                  (
+                      sl.MeterServiceTypeLinkedWithIdaraActive = 1
+                      OR sl.MeterServiceTypeLinkedWithIdaraEndDate IS NOT NULL
+                  )
+
+                  AND
+                  (
+                      sl.MeterServiceTypeLinkedWithIdaraStartDate IS NULL
+                      OR CAST(sl.MeterServiceTypeLinkedWithIdaraStartDate AS date)
+                         <= dayRow.BillDay
+                  )
+
+                  AND
+                  (
+                      sl.MeterServiceTypeLinkedWithIdaraEndDate IS NULL
+                      OR CAST(sl.MeterServiceTypeLinkedWithIdaraEndDate AS date)
+                         >= dayRow.BillDay
+                  )
+
+                ORDER BY
+                    CASE
+                        WHEN sl.Idara_FK = @IdaraID THEN 0
+                        ELSE 1
+                    END,
+                    sl.MeterServiceTypeLinkedWithIdaraStartDate DESC,
+                    sl.MeterServiceTypeLinkedWithIdaraID DESC
+
+            ) serviceLink
             JOIN Housing.BillChargeType chargeType
               ON chargeType.MeterServiceTypeID_FK = serviceType.meterServiceTypeID
              AND chargeType.BillChargeTypeActive = 1

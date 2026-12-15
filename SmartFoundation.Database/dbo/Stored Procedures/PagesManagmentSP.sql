@@ -1,11 +1,11 @@
-
+﻿
 CREATE PROCEDURE [dbo].[PagesManagmentSP] 
 (
       @Action                                NVARCHAR(200)
     , @programID                               NVARCHAR(200)   = NULL
     , @programName_A                            NVARCHAR(200)   = NULL
     , @programName_E                             NVARCHAR(200)   = NULL
-    , @programDescription                           NVARCHAR(200)   = NULL
+    , @programDescription                           NVARCHAR(2000)   = NULL
     , @programActive                          NVARCHAR(200)   = NULL
     , @programLink                           NVARCHAR(200)   = NULL
     , @programIcon                           NVARCHAR(200)   = NULL

@@ -1828,6 +1828,11 @@ namespace SmartFoundation.Mvc.Controllers.HousingCommandCenter
                             row,
                             "GeneralNo"),
 
+                    NationalID =
+    DbString(
+        row,
+        "NationalID"),
+
                     RankName =
                         DbString(
                             row,
@@ -2887,6 +2892,9 @@ namespace SmartFoundation.Mvc.Controllers.HousingCommandCenter
 
                                     Color =
                                         metric.Color,
+
+                                    Href =
+    $"/HousingCommandCenterDashboard/Department?id={idaraID}#t4",
 
                                     Note =
                                         financialEfficiencyPercent.HasValue
@@ -4742,6 +4750,11 @@ RemainingLabel = "الفجوة عن المستهدف",
                             DbString(
                                 row,
                                 "GeneralNo"),
+
+                        NationalID =
+    DbString(
+        row,
+        "NationalID"),
 
                         RankName =
                             DbString(

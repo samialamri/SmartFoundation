@@ -2154,6 +2154,54 @@ function sfRunApprovedTableClick(table, code, row, action) {
                 this._toolbarActionCache = items;
                 return this._toolbarActionCache;
             },
+
+            isToolbarSelectionBlocked(action) {
+
+                if (!(action.requireSelection ?? action.RequireSelection))
+                    return false;
+
+                const count = this.selectedKeys?.size || 0;
+                const meta = action.meta ?? action.Meta ?? {};
+
+                // Preserve existing selection behavior.
+                if (
+                    this.singleSelect ||
+                    !this.selectable ||
+                    meta.batchEnabled !== true
+                ) {
+                    return count !== 1;
+                }
+
+                const min = Number(
+                    action.minSelection ?? action.MinSelection ?? 1
+                );
+
+                const max = Number(
+                    action.maxSelection ?? action.MaxSelection ?? 1
+                );
+
+                const batchMax = Number(
+                    meta.batchMaxSelection ?? 100
+                );
+
+                if (
+                    !Number.isInteger(min) ||
+                    !Number.isInteger(max) ||
+                    !Number.isInteger(batchMax) ||
+                    min < 1 ||
+                    max < min ||
+                    batchMax < 2 ||
+                    batchMax > 100
+                ) {
+                    return true;
+                }
+
+                return count < min ||
+                    count > max ||
+                    count > batchMax;
+            },
+
+
             toolbarButtonActions() {
                 if (this._toolbarButtonActionCache) return this._toolbarButtonActionCache;
                 this._toolbarButtonActionCache = this.toolbarActionEntries()
@@ -4315,6 +4363,51 @@ function sfRunApprovedTableClick(table, code, row, action) {
                         const accordionId = String(
                             action.accordionId ?? action.AccordionId ?? ""
                         ).trim().replace(/^#/, "");
+
+                        const accordionMeta = action.meta ?? action.Meta ?? {};
+                        const selectionCount = this.selectedKeys?.size || 0;
+
+                        if (
+                            requireSelection &&
+                            accordionMeta.batchAccordionEnabled === true &&
+                            selectionCount > 1
+                        ) {
+
+                            if (
+                                this.singleSelect ||
+                                !this.selectable ||
+                                selectionCount > 100
+                            ) {
+                                this.showToast("التحديد الجماعي غير مسموح", "error");
+                                return;
+                            }
+
+                            const selectedRows = this.getSelectedRows();
+
+                            if (selectedRows.length !== selectionCount) {
+                                this.showToast("تعذر قراءة جميع السجلات المحددة", "error");
+                                return;
+                            }
+
+                            const ids = selectedRows.map(
+                                item => sfBatchValidateId(item[this.rowIdField])
+                            );
+
+                            if (new Set(ids).size !== selectionCount) {
+                                this.showToast("يوجد تكرار في السجلات المحددة", "error");
+                                return;
+                            }
+
+                            if (!window.SmartAccordion?.openModal?.(
+                                accordionId,
+                                selectedRows
+                            )) {
+                                this.showToast("تعذر فتح سجل التفاصيل", "error");
+                            }
+
+                            return;
+                        }
+
                         const selectedRow = row ?? this.getSelectedRowFromCurrentData?.() ?? null;
                         if (!selectedRow) {
                             this.showToast("يرجى اختيار السداد المطلوب أولاً", "error");
@@ -4697,6 +4790,9 @@ if (subtitleElement) {
             },
 
             async openModal(action, row) {
+                let batchSetup = null;
+                this.modal.__sfBatchToken = null;
+
                 this.modal.fromDrawer =
                     !!this.$el?.closest?.('[data-sf-drawer]');
                 this.modal.isPrintBusy = false;
@@ -5651,6 +5747,59 @@ if (subtitleElement) {
                         const baseForm = action.openForm ?? action.OpenForm;
                         const meta = action.meta ?? action.Meta ?? {};
 
+                        // Generic opt-in batch processing
+                        let batchContext = null;
+
+                        if (meta.batchEnabled === true) {
+
+                            const selectedCount = this.selectedKeys?.size || 0;
+
+                            if (selectedCount > 1) {
+
+                                try {
+
+                                    if (this.singleSelect || !this.selectable)
+                                        throw new Error("الجدول لا يدعم التحديد المتعدد");
+
+                                    if (meta.batchIdField !== this.rowIdField)
+                                        throw new Error("معرف السجل لا يتوافق مع إعدادات الجدول");
+
+                                    const selectedRows = this.getSelectedRows();
+
+                                    const guardResult = this.evalGuards(action);
+
+                                    if (!guardResult.allowed)
+                                        throw new Error(
+                                            guardResult.message || "العملية غير مسموحة"
+                                        );
+
+                                    batchContext = sfBatchValidateSelection(
+                                        selectedRows,
+                                        selectedCount,
+                                        meta
+                                    );
+
+                                    row = selectedRows[0];
+
+                                } catch (err) {
+
+                                    this.closeModal();
+
+                                    this.showToast(
+                                        err.message || "تعذر تجهيز العملية الجماعية",
+                                        "error"
+                                    );
+
+                                    return;
+                                }
+
+                                // Temporary safety guard until batch rendering is completed.
+                                // this.closeModal();
+                                // this.showToast("العملية الجماعية غير مفعلة حاليًا", "error");
+                                // return;
+                            }
+                        }
+
                         const formToRender = JSON.parse(JSON.stringify(baseForm));
 
                         
@@ -5705,13 +5854,98 @@ if (subtitleElement) {
                             }
                         }
 
-                        
+                        // Prepare the generic batch form.
+                        if (batchContext !== null) {
+
+                            try {
+
+                                if (
+                                    (meta.dynamicFieldsByRow ??
+                                        meta.DynamicFieldsByRow) === true
+                                ) {
+                                    throw new Error(
+                                        "الحقول الديناميكية حسب السجل غير مدعومة في العملية الجماعية حاليًا"
+                                    );
+                                }
+
+                                const batchManagedFields = new Set([
+                                    meta.batchSourceField,
+                                    meta.batchTotalField,
+                                    meta.batchAvailableField,
+                                    meta.batchJsonField1,
+                                    meta.batchJsonField2
+                                ].filter(Boolean));
+
+                                const commonFields = Array.isArray(meta.batchRequireSameFields)
+                                    ? meta.batchRequireSameFields
+                                    : [];
+
+                                // Prevent using a value from the first row
+                                // unless it is shared by all selected records.
+                                for (const [target, source] of Object.entries(formParamMap)) {
+
+                                    if (batchManagedFields.has(target))
+                                        continue;
+
+                                    if (!commonFields.includes(source)) {
+                                        throw new Error(
+                                            "يجب تعريف الحقل المشترك ضمن إعدادات العملية الجماعية: " +
+                                            source
+                                        );
+                                    }
+                                }
+
+                                const prepared = sfBatchPrepareForm(
+                                    formToRender,
+                                    formRow,
+                                    batchContext,
+                                    meta
+                                );
+
+                                // Generate the form using the existing renderer.
+                                const batchHtml = this.generateFormHtml(
+                                    prepared.form,
+                                    prepared.rowData
+                                );
+
+                                if (!batchHtml.startsWith("<form "))
+                                    throw new Error("تعذر تجهيز النموذج الجماعي");
+
+                                const token = crypto.randomUUID();
+
+                                batchSetup = {
+                                    token,
+                                    context: batchContext,
+                                    config: meta
+                                };
+
+                                this.modal.__sfBatchToken = token;
+
+                                this.modal.html = batchHtml.replace(
+                                    "<form ",
+                                    `<form data-sf-batch="1" data-sf-batch-token="${token}" inert `
+                                );
+
+                            } catch (err) {
+
+                                this.closeModal();
+
+                                this.showToast(
+                                    err.message || "تعذر تجهيز النموذج الجماعي",
+                                    "error"
+                                );
+
+                                return;
+                            }
+                        }
 
                         const isDynamicFields = (meta.dynamicFieldsByRow ?? meta.DynamicFieldsByRow) === true;
 
-                        if (!isDynamicFields || !row) {
-                         this.modal.html = this.generateFormHtml(formToRender, formRow);
-                        } else {
+                        if (batchContext === null && (!isDynamicFields || !row)) {
+
+                            this.modal.html = this.generateFormHtml(formToRender, formRow);
+
+                        } else if (batchContext === null) {
                             const targetField = String(meta.dynamicFieldsField ?? meta.DynamicFieldsField ?? "").trim();
                             const rawMap = meta.dynamicFieldsMap ?? meta.DynamicFieldsMap ?? null;
                             const defaultFields = meta.dynamicFieldsDefault ?? meta.DynamicFieldsDefault ?? null;
@@ -5803,12 +6037,69 @@ if (subtitleElement) {
                     }
 
                     this.$nextTick(() => {
-                        this.initModalScripts?.();
+
+                        let batchModal = null;
+
+                        if (batchSetup) {
+
+                            try {
+
+                                if (
+                                    !this.modal.open ||
+                                    this.modal.__sfBatchToken !== batchSetup.token
+                                ) {
+                                    return;
+                                }
+
+                                const forms = document.querySelectorAll(
+                                    `form[data-sf-batch="1"][data-sf-batch-token="${batchSetup.token}"]`
+                                );
+
+                                if (forms.length !== 1)
+                                    throw new Error("تعذر العثور على النموذج الجماعي");
+
+                                const batchForm = forms[0];
+
+                                batchModal = batchForm.closest(".sf-modal");
+
+                                if (!batchModal)
+                                    throw new Error("نافذة العملية الجماعية غير متاحة");
+
+                                sfBatchBindSubmission(
+                                    batchForm,
+                                    batchSetup.context,
+                                    batchSetup.config,
+                                    this,
+                                    action
+                                );
+
+                                this.initModalScripts(batchForm);
+
+                                batchForm.inert = false;
+
+                            } catch (err) {
+
+                                this.closeModal();
+
+                                this.showToast(
+                                    err.message || "تعذر تهيئة النموذج الجماعي",
+                                    "error"
+                                );
+
+                                return;
+                            }
+
+                        } else {
+
+                            this.initModalScripts?.();
+
+                        }
 
                         try {
                             const metas = resolveMetas();
 
                             const modalEl =
+                                batchModal ||
                                 document.querySelector(".sf-modal") ||
                                 this.$el?.querySelector?.(".sf-modal");
 
@@ -5834,6 +6125,7 @@ if (subtitleElement) {
                         }
 
                         const modalEl =
+                            batchModal ||
                             document.querySelector(".sf-modal") ||
                             this.$el?.querySelector?.(".sf-modal");
 
@@ -7653,8 +7945,9 @@ if (subtitleElement) {
                 return `col-span-12 ${raw}`;
             },
 
-            initModalScripts() {
-                const form = this.$el.querySelector('.sf-modal form');
+            initModalScripts(batchForm = null) {
+                const form = batchForm || this.$el.querySelector('.sf-modal form');
+
                 if (form) {
 
                     form.querySelectorAll("[required]").forEach(input => {
@@ -7681,13 +7974,75 @@ if (subtitleElement) {
                         });
                     });
 
-                    form.addEventListener('submit', (e) => {
-                        e.preventDefault();
-                        this.saveModalChanges();
-                    });
+                    // Generic opt-in batch submission.
+                    if (form.dataset.sfBatch === "1") {
 
+                        if (!form.__sfBatchNativeListenerBound) {
+
+                            form.__sfBatchNativeListenerBound = true;
+
+                            form.addEventListener('submit', (e) => {
+
+                                if (
+                                    typeof form.__sfBatchSubmit !== "function" ||
+                                    !form.__sfBatchSubmit(e)
+                                ) {
+                                    e.preventDefault();
+                                    e.stopImmediatePropagation();
+                                }
+
+                            });
+                        }
+
+                    } else {
+
+                        // Original submission behavior.
+                        form.addEventListener('submit', (e) => {
+                            e.preventDefault();
+                            this.saveModalChanges();
+                        });
+
+                    }
                 }
             },
+
+
+
+            // initModalScripts() {
+            //     const form = this.$el.querySelector('.sf-modal form');
+            //     if (form) {
+
+            //         form.querySelectorAll("[required]").forEach(input => {
+            //             if (!input.value) {
+            //                 input.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //             }
+
+            //             input.addEventListener("invalid", function () {
+            //                 this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //             });
+
+            //             input.addEventListener("input", function () {
+            //                 this.setCustomValidity("");
+            //                 if (!this.checkValidity()) {
+            //                     this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //                 }
+            //             });
+
+            //             input.addEventListener("change", function () {
+            //                 this.setCustomValidity("");
+            //                 if (!this.checkValidity()) {
+            //                     this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //                 }
+            //             });
+            //         });
+
+            //         form.addEventListener('submit', (e) => {
+            //             e.preventDefault();
+            //             this.saveModalChanges();
+            //         });
+
+            //     }
+            // },
 
             // Dependent dropdowns
             setupDependentDropdowns(form) {
@@ -8612,6 +8967,649 @@ if (subtitleElement) {
         };
 
     };
+
+
+    // SmartTable - Generic opt-in batch processing helpers.
+
+    function sfBatchCents(raw) {
+        const text = String(raw ?? "").trim();
+
+        if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(text))
+            throw new Error("أدخل مبلغًا صحيحًا");
+
+        const [whole, fraction = ""] = text.split(".");
+
+        return Number(whole) * 100 +
+            Number(fraction.padEnd(2, "0"));
+    }
+
+    function sfBatchMoney(cents) {
+        return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+    }
+
+    function sfBatchValidateId(value) {
+        if (typeof value === "number" && !Number.isSafeInteger(value))
+            throw new Error("معرف السجل غير دقيق");
+
+        const id = String(value ?? "");
+
+        if (!/^[1-9]\d{0,18}$/.test(id) ||
+            (id.length === 19 && id > "9223372036854775807"))
+            throw new Error("معرف السجل غير صحيح");
+
+        return id;
+    }
+
+    function sfBatchValidateSelection(rows, count, config) {
+        const idField = config?.batchIdField;
+        const amountField = config?.batchAmountField;
+
+        const sameFields = Array.isArray(config?.batchRequireSameFields)
+            ? config.batchRequireSameFields
+            : [];
+
+        const maxSelection = Number(config?.batchMaxSelection ?? 100);
+
+        if (!idField || !amountField)
+            throw new Error("إعدادات العملية الجماعية غير مكتملة");
+
+        if (!Number.isInteger(maxSelection) ||
+            maxSelection < 2 || maxSelection > 100)
+            throw new Error("حد التحديد غير صحيح");
+
+        if (!Array.isArray(rows) ||
+            rows.length !== count ||
+            count < 2 ||
+            count > maxSelection)
+            throw new Error("عدد السجلات المحددة غير صحيح");
+
+        const seen = new Set();
+
+        const items = rows.map(row => {
+            const id = sfBatchValidateId(row?.[idField]);
+
+            if (seen.has(id))
+                throw new Error("يوجد سجل مكرر في التحديد");
+
+            seen.add(id);
+
+            for (const field of sameFields) {
+                const firstValue = rows[0]?.[field];
+                const currentValue = row?.[field];
+
+                if (firstValue == null ||
+                    currentValue == null ||
+                    String(firstValue).trim() === "" ||
+                    String(firstValue) !== String(currentValue))
+                    throw new Error("السجلات المحددة غير متجانسة");
+            }
+
+            const maxCents = sfBatchCents(row?.[amountField]);
+
+            if (maxCents <= 0)
+                throw new Error("أحد السجلات لا يحتوي على مبلغ متاح");
+
+            return { id, maxCents };
+        });
+
+        return { items };
+    }
+
+    function sfBatchBuildPayload(items, amounts, config) {
+        const idJsonKey = config?.batchIdJsonKey ?? "id";
+
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(idJsonKey) ||
+            ["constructor", "prototype", "amount"].includes(idJsonKey))
+            throw new Error("إعداد معرف JSON غير صحيح");
+
+        if (!Array.isArray(items) ||
+            !Array.isArray(amounts) ||
+            items.length !== amounts.length ||
+            items.length < 2 ||
+            items.length > 100)
+            throw new Error("قائمة المبالغ غير مكتملة");
+
+        let total = 0;
+        const seen = new Set();
+
+        const entries = items.map((item, i) => {
+            const id = sfBatchValidateId(item.id);
+            const cents = sfBatchCents(amounts[i]);
+
+            if (seen.has(id))
+                throw new Error("يوجد سجل مكرر");
+
+            seen.add(id);
+
+            if (!Number.isSafeInteger(item.maxCents) ||
+                cents <= 0 || cents > item.maxCents)
+                throw new Error(`المبلغ غير صحيح للسجل ${id}`);
+
+            total += cents;
+
+            return {
+                [idJsonKey]: id,
+                amount: sfBatchMoney(cents)
+            };
+        });
+
+        if (total > 9999999999)
+            throw new Error("إجمالي الدفعة يتجاوز الحد المسموح");
+
+        const json = JSON.stringify(entries);
+
+        if (json.length > 8000)
+            throw new Error("حجم الدفعة يتجاوز الحد المسموح");
+
+        return {
+            total: sfBatchMoney(total),
+            first: json.slice(0, 4000),
+            second: json.slice(4000)
+        };
+    }
+
+    function sfBatchPrepareForm(formConfig, rowData, context, config) {
+
+        const form = JSON.parse(JSON.stringify(formConfig));
+        const data = { ...(rowData || {}) };
+
+        const sourceField = config.batchSourceField;
+        const totalField = config.batchTotalField;
+        const jsonField1 = config.batchJsonField1;
+        const jsonField2 = config.batchJsonField2;
+        const availableField = config.batchAvailableField;
+
+        const targets = [
+            sourceField,
+            totalField,
+            jsonField1,
+            jsonField2
+        ];
+
+        if (availableField)
+            targets.push(availableField);
+
+        if (
+            targets.some(name =>
+                typeof name !== "string" ||
+                !/^p(?:0[1-9]|[1-4][0-9]|50)$/.test(name)
+            ) ||
+            new Set(targets).size !== targets.length
+        ) {
+            throw new Error("إعدادات حقول العملية الجماعية غير صحيحة");
+        }
+
+        if (!Array.isArray(form.fields))
+            throw new Error("حقول النموذج غير متوفرة");
+
+        for (const name of targets) {
+            if (form.fields.filter(f => f.name === name).length !== 1)
+                throw new Error("حقل النموذج غير معرف بشكل صحيح: " + name);
+        }
+
+        const items = context.items;
+
+        const amounts = items.map(item =>
+            sfBatchMoney(item.maxCents)
+        );
+
+        const payload = sfBatchBuildPayload(
+            items,
+            amounts,
+            config
+        );
+
+        const replaceField = (name, properties) => {
+
+            const index = form.fields.findIndex(
+                field => field.name === name
+            );
+
+            form.fields[index] = {
+                ...form.fields[index],
+                ...properties
+            };
+        };
+
+        // Clear the individual record identifier.
+        replaceField(sourceField, {
+            type: "hidden",
+            isHidden: true,
+            required: false,
+            disabled: false,
+            value: ""
+        });
+
+        data[sourceField] = "";
+
+        // Prepare the calculated total.
+        replaceField(totalField, {
+            label: config.batchTotalLabel || "إجمالي المبالغ المحددة",
+            type: "text",
+            textMode: "",
+            readonly: true,
+            required: true,
+            disabled: false,
+            value: payload.total,
+            colCss: "12"
+        });
+
+        data[totalField] = payload.total;
+
+        // Display the combined available amount when configured.
+        if (availableField) {
+
+            replaceField(availableField, {
+                label: "إجمالي المبلغ المتاح",
+                readonly: true,
+                value: payload.total,
+                colCss: "12"
+            });
+
+            data[availableField] = payload.total;
+        }
+
+        // Reserve the JSON parameters.
+        for (const name of [jsonField1, jsonField2]) {
+
+            replaceField(name, {
+                type: "hidden",
+                isHidden: true,
+                required: false,
+                disabled: false,
+                value: ""
+            });
+
+            data[name] = "";
+        }
+
+        // Generate a separate amount field for each selected record.
+        const amountFields = items.map((item, index) => {
+
+            const name = `__sfBatchAmount_${index + 1}`;
+
+            if (form.fields.some(field => field.name === name))
+                throw new Error("تعارض في أسماء الحقول الجماعية");
+
+            data[name] = amounts[index];
+
+            return {
+                name: name,
+                label:
+                    `${config.batchItemLabel || "السجل"} ${item.id}` +
+                    ` — المتاح: ${amounts[index]}`,
+                type: "text",
+                value: amounts[index],
+                required: true,
+                readonly: false,
+                autocomplete: "off",
+                maxLength: 11,
+                colCss: "6"
+            };
+        });
+
+        // Generic batch form layout.
+        const availableConfig = availableField
+            ? form.fields.find(f => f.name === availableField)
+            : null;
+
+        const totalConfig = form.fields.find(
+            f => f.name === totalField
+        );
+
+        const remainingFields = form.fields.filter(
+            f =>
+                f.name !== availableField &&
+                f.name !== totalField
+        );
+
+        const hiddenFields = remainingFields.filter(
+            f => f.isHidden || f.type === "hidden"
+        );
+
+        const visibleFields = remainingFields.filter(
+            f => !f.isHidden && f.type !== "hidden"
+        );
+
+        form.fields = [
+            ...hiddenFields,
+            ...(availableConfig ? [availableConfig] : []),
+            ...amountFields,
+            totalConfig,
+            ...visibleFields
+        ];
+
+        return {
+            form,
+            rowData: data
+        };
+    }
+
+
+    function sfBatchBindAmounts(form, context, config) {
+
+        if (!form ||
+            !Array.isArray(context?.items) ||
+            context.items.length < 2 ||
+            context.items.length > 100)
+            throw new Error("بيانات النموذج الجماعي غير مكتملة");
+
+        const getInput = (name, type) => {
+
+            const matches = Array.from(form.elements).filter(
+                el => el.name === name
+            );
+
+            if (matches.length !== 1 ||
+                matches[0].tagName !== "INPUT" ||
+                matches[0].type !== type ||
+                matches[0].disabled)
+                throw new Error("حقل جماعي غير صحيح: " + name);
+
+            return matches[0];
+        };
+
+        const source = getInput(config.batchSourceField, "hidden");
+        const total = getInput(config.batchTotalField, "text");
+        const first = getInput(config.batchJsonField1, "hidden");
+        const second = getInput(config.batchJsonField2, "hidden");
+
+        const amounts = context.items.map((item, index) =>
+            getInput(`__sfBatchAmount_${index + 1}`, "text")
+        );
+
+        if (!total.readOnly ||
+            amounts.some(input => input.readOnly))
+            throw new Error("إعدادات حقول المبالغ غير صحيحة");
+
+        if (form.__sfBatchRefresh)
+            throw new Error("تم ربط النموذج الجماعي مسبقًا");
+
+        const refresh = () => {
+
+            // Never retain a payload from a previous valid calculation.
+            source.value = "";
+            total.value = "";
+            first.value = "";
+            second.value = "";
+
+            let valid = true;
+
+            amounts.forEach((input, index) => {
+
+                input.setCustomValidity("");
+
+                try {
+
+                    const cents = sfBatchCents(input.value);
+
+                    if (cents <= 0 ||
+                        cents > context.items[index].maxCents)
+                        throw new Error(
+                            "المبلغ يجب أن يكون موجبًا ولا يتجاوز المتاح"
+                        );
+
+                } catch (err) {
+
+                    input.setCustomValidity(
+                        err.message || "مبلغ غير صحيح"
+                    );
+
+                    valid = false;
+                }
+            });
+
+            if (!valid) return null;
+
+            try {
+
+                const payload = sfBatchBuildPayload(
+                    context.items,
+                    amounts.map(input => input.value),
+                    config
+                );
+
+                total.value = payload.total;
+                first.value = payload.first;
+                second.value = payload.second;
+
+                return payload;
+
+            } catch (err) {
+
+                amounts[0].setCustomValidity(
+                    err.message || "تعذر حساب إجمالي الدفعة"
+                );
+
+                return null;
+            }
+        };
+
+        const onAmountChange = (event) => {
+
+            if (amounts.includes(event.target))
+                refresh();
+        };
+
+        form.addEventListener("input", onAmountChange);
+        form.addEventListener("change", onAmountChange);
+
+        form.__sfBatchRefresh = refresh;
+
+        refresh();
+
+        return refresh;
+    }
+
+
+
+
+    function sfBatchBindSubmission(form, context, config, table, action) {
+
+        if (!form ||
+            form.dataset.sfBatch !== "1" ||
+            config.batchSubmitMode !== "nativeCrud" ||
+            form.__sfBatchSubmit) {
+
+            throw new Error("إعدادات الإرسال الجماعي غير صحيحة");
+        }
+
+        const baseForm = action.openForm ?? action.OpenForm;
+
+        const validateRoute = () => {
+
+            if (
+                baseForm?.actionUrl !== "/crud/insert" ||
+                String(baseForm.method).toLowerCase() !== "post" ||
+                form.getAttribute("action") !== "/crud/insert" ||
+                form.method.toLowerCase() !== "post" ||
+                form.enctype !== "application/x-www-form-urlencoded" ||
+                !["", "_self"].includes(form.target)
+            ) {
+                throw new Error("مسار الإرسال الجماعي غير مسموح");
+            }
+
+            for (const name of [
+                "__RequestVerificationToken",
+                "pageName_",
+                "ActionType"
+            ]) {
+
+                const fields = Array.from(form.elements).filter(
+                    el => el.name === name
+                );
+
+                if (
+                    fields.length !== 1 ||
+                    fields[0].type !== "hidden" ||
+                    fields[0].disabled ||
+                    !String(fields[0].value ?? "").trim()
+                ) {
+                    throw new Error(
+                        "حقل الحماية أو التنفيذ غير متاح: " + name
+                    );
+                }
+            }
+        };
+
+        validateRoute();
+
+        const refresh = sfBatchBindAmounts(
+            form,
+            context,
+            config
+        );
+        const batchToken = form.dataset.sfBatchToken;
+
+        if (!batchToken)
+            throw new Error("معرف النموذج الجماعي غير متاح");
+        let submitting = false;
+
+        form.__sfBatchSubmit = (event) => {
+
+            if (
+                event.defaultPrevented ||
+                submitting ||
+                table.modal.isSubmitting
+            ) {
+                return false;
+            }
+
+
+            // Batch execution requires explicit activation.
+            if (config.batchSubmitEnabled !== true) {
+
+                table.showToast(
+                    "النموذج الجماعي متاح للمعاينة فقط حاليًا",
+                    "warning"
+                );
+
+                return false;
+            }
+
+            try {
+
+                if (
+                    !form.isConnected ||
+                    !table.modal.open ||
+                    !form.closest(".sf-modal") ||
+                    form.dataset.sfBatchToken !== batchToken ||
+                    table.modal.__sfBatchToken !== batchToken
+                ) {
+                    throw new Error("النموذج الجماعي لم يعد نشطًا");
+                }
+
+                if (
+                    event.submitter &&
+                    [
+                        "formaction",
+                        "formmethod",
+                        "formenctype",
+                        "formtarget",
+                        "formnovalidate"
+                    ].some(name => event.submitter.hasAttribute(name))
+                ) {
+                    throw new Error("إعدادات زر الإرسال غير مسموحة");
+                }
+
+                validateRoute();
+
+                const rows = table.getSelectedRows();
+
+                const current = sfBatchValidateSelection(
+                    rows,
+                    table.selectedKeys?.size || 0,
+                    config
+                );
+
+                const original = new Map(
+                    context.items.map(item => [
+                        item.id,
+                        item.maxCents
+                    ])
+                );
+
+                if (
+                    current.items.length !== original.size ||
+                    current.items.some(
+                        item => original.get(item.id) !== item.maxCents
+                    )
+                ) {
+                    throw new Error(
+                        "تغيرت السجلات المحددة، أغلق النموذج وأعد التحديد"
+                    );
+                }
+
+                const managed = new Set([
+                    config.batchSourceField,
+                    config.batchTotalField,
+                    config.batchAvailableField,
+                    config.batchJsonField1,
+                    config.batchJsonField2
+                ]);
+
+                for (const [target, source] of Object.entries(
+                    config.formParamMap ?? config.FormParamMap ?? {}
+                )) {
+
+                    if (managed.has(target))
+                        continue;
+
+                    const fields = Array.from(form.elements).filter(
+                        el => el.name === target
+                    );
+
+                    if (
+                        fields.length !== 1 ||
+                        fields[0].disabled ||
+                        String(fields[0].value) !== String(rows[0][source])
+                    ) {
+                        throw new Error(
+                            "تغيرت بيانات أحد الحقول المشتركة: " + target
+                        );
+                    }
+                }
+
+                const guard = table.evalGuards(action);
+
+                if (!guard.allowed)
+                    throw new Error(
+                        guard.message || "العملية غير مسموحة"
+                    );
+
+                if (!refresh() || !form.reportValidity())
+                    throw new Error(
+                        "تحقق من جميع الحقول والمبالغ المطلوبة"
+                    );
+
+                submitting = true;
+                table.modal.isSubmitting = true;
+
+                // Release the lock if another listener cancels submission.
+                queueMicrotask(() => {
+
+                    if (event.defaultPrevented) {
+
+                        submitting = false;
+                        table.modal.isSubmitting = false;
+
+                    }
+                });
+
+                return true;
+
+            } catch (err) {
+
+                table.showToast(
+                    err.message || "تعذر إرسال العملية الجماعية",
+                    "error"
+                );
+
+                return false;
+            }
+        };
+    }
+
 
     if (window.Alpine) {
         register();

@@ -1,4 +1,4 @@
-CREATE PROCEDURE [MoveData].[usp_MigrateBuildingActions]     @IdaraId bigint,     @RollbackAfterTest bit = 1 AS BEGIN     SET NOCOUNT ON;     /* Normalize migration administration: preserve a valid supplied value, otherwise use Idara 1. */     IF NOT EXISTS (SELECT 1 FROM dbo.Idara WHERE idaraID = 1)
+﻿CREATE PROCEDURE [MoveData].[usp_MigrateBuildingActions]     @IdaraId bigint,     @RollbackAfterTest bit = 1 AS BEGIN     SET NOCOUNT ON;     /* Normalize migration administration: preserve a valid supplied value, otherwise use Idara 1. */     IF NOT EXISTS (SELECT 1 FROM dbo.Idara WHERE idaraID = 1)
      THROW 57990, N'Default migration Idara 1 does not exist.', 1;     IF @IdaraId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Idara WHERE idaraID = @IdaraId)
      SET @IdaraId = 1;     SET XACT_ABORT ON;      IF NOT EXISTS (SELECT 1 FROM [dbo].[Idara] WHERE [idaraID] = @IdaraId)
      THROW 54000, N'The supplied IdaraId does not exist in DATACORE.dbo.Idara.', 1;     /* Class remapping 7=>17, 25=>18, 1/99=>5 is approved for Idara 1 only. */     IF @IdaraId <> 1
@@ -332,6 +332,112 @@ CREATE PROCEDURE [MoveData].[usp_MigrateBuildingActions]     @IdaraId bigint,   
      FROM RankedTerminals
      WHERE [rn] = 1
      OPTION (MAXRECURSION 100);
+
+/* FIX_TRANSFER20_AFTER_EXCLUDED26_V1
+
+   Re-evaluate roots whose selected source terminal
+   is a type-26 leaf already approved for exclusion.
+
+   Preserve the original duplicate-resolution policy.
+
+   Only replace the terminal when the effective
+   retained terminal is transfer action 20.
+
+   Never deactivate an actual housing chain here.
+*/
+
+;WITH EffectiveTransferTree AS
+(
+    SELECT
+        terminal.RootID,
+        root.buildingActionID AS ActionID,
+        root.buildingActionTypeID_FK AS ActionType,
+        CONVERT(int,0) AS Depth
+
+    FROM #WaitingRootTerminals terminal
+
+    JOIN #ExcludedLeaf26 excluded
+        ON excluded.Action26ID =
+           terminal.TerminalActionID
+
+    JOIN KFMC.Housing.BuildingAction root
+        ON root.buildingActionID =
+           terminal.RootID
+
+    WHERE terminal.TerminalActionTypeID=26
+    AND root.buildingActionActive=1
+
+    UNION ALL
+
+    SELECT
+        parent.RootID,
+        child.buildingActionID,
+        child.buildingActionTypeID_FK,
+        parent.Depth+1
+
+    FROM EffectiveTransferTree parent
+
+    JOIN KFMC.Housing.BuildingAction child
+        ON child.buildingActionParentID =
+           parent.ActionID
+
+    AND child.buildingActionActive=1
+
+    WHERE parent.Depth<100
+),
+RetainedTerminals AS
+(
+    SELECT
+        tree.RootID,
+        tree.ActionID,
+        tree.ActionType,
+        tree.Depth,
+
+        ROW_NUMBER() OVER
+        (
+            PARTITION BY tree.RootID
+            ORDER BY tree.Depth DESC,
+                     tree.ActionID DESC
+        ) AS rn,
+
+        MAX
+        (
+            CASE WHEN tree.ActionType=2
+                 THEN 1 ELSE 0 END
+        ) OVER
+        (
+            PARTITION BY tree.RootID
+        ) AS HasHousing
+
+    FROM EffectiveTransferTree tree
+
+    WHERE NOT EXISTS
+    (
+        SELECT 1
+        FROM #ExcludedLeaf26 excluded
+        WHERE excluded.Action26ID =
+              tree.ActionID
+    )
+)
+
+UPDATE terminal
+
+SET TerminalActionID = effective.ActionID,
+    TerminalActionTypeID = effective.ActionType
+
+FROM #WaitingRootTerminals terminal
+
+JOIN RetainedTerminals effective
+    ON effective.RootID=terminal.RootID
+    AND effective.rn=1
+
+WHERE terminal.TerminalActionTypeID=26
+AND effective.ActionType=20
+AND effective.HasHousing=0
+
+OPTION (MAXRECURSION 100);
+
+
       CREATE UNIQUE CLUSTERED INDEX [IX_WaitingRootTerminals]
          ON #WaitingRootTerminals ([RootID]);
      CREATE INDEX [IX_WaitingRootTerminals_Key]

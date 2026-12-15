@@ -2600,1014 +2600,241 @@ sourceAction.buildingActionParentID
 
 
     ------------------------------------------------------------
-    -- 13.5 Build ValidAssignments exactly like migration
-    ------------------------------------------------------------
-
-    ;WITH OrderedAssignments AS
-    (
-        SELECT
-              sourceAssign.*
-
-            , LAG(sourceAssign.BuildingAssignID) OVER
-              (
-                  PARTITION BY
-                        sourceAssign.GeneralNo
-                      , sourceAssign.BuildingActionID_FK
-
-                  ORDER BY sourceAssign.BuildingAssignID
-              ) AS PreviousAssignID
-
-        FROM KFMC.Housing.BuildingAssign sourceAssign
-
-        WHERE EXISTS
-        (
-            SELECT 1
-            FROM #ExpectedResidents e
-            WHERE e.GeneralNo =
-                  TRY_CONVERT(BIGINT, sourceAssign.GeneralNo)
-        )
-    )
-    SELECT currentAssign.*
-    INTO #FV_ValidAssign
-    FROM OrderedAssignments currentAssign
-
-    JOIN KFMC.Housing.BuildingAction ownerAction
-        ON ownerAction.buildingActionID =
-           currentAssign.BuildingActionID_FK
-
-       AND CONVERT(NVARCHAR(100), ownerAction.generalNo_FK)
-         = CONVERT(NVARCHAR(100), currentAssign.GeneralNo)
-
-       AND ownerAction.generalNo_FK NOT IN (0,1,18)
-
-    JOIN #ExpectedResidents validResident
-        ON validResident.GeneralNo =
-           TRY_CONVERT(BIGINT, ownerAction.generalNo_FK)
-
-    LEFT JOIN KFMC.Housing.BuildingAssign previousAssign
-        ON previousAssign.BuildingAssignID =
-           currentAssign.PreviousAssignID
-
-    WHERE previousAssign.BuildingAssignID IS NULL
-
-       OR EXISTS
-          (
-              SELECT
-                    currentAssign.BuildingAssignTypeID_FK
-                  , currentAssign.ParentBuildingAssignID
-                  , currentAssign.BuildingNo
-                  , currentAssign.BuildingAssignStatusID_FK
-                  , currentAssign.MeterReadValue
-
-              EXCEPT
-
-              SELECT
-                    previousAssign.BuildingAssignTypeID_FK
-                  , previousAssign.ParentBuildingAssignID
-                  , previousAssign.BuildingNo
-                  , previousAssign.BuildingAssignStatusID_FK
-                  , previousAssign.MeterReadValue
-          );
-
-
-    ------------------------------------------------------------
-    -- 13.6 Normal allocation roots
-    ------------------------------------------------------------
-
-    SELECT
-          action27.buildingActionID AS Action27ID
-        , e.GeneralNo
-        , e.SourceResidentInfoID AS ResidentInfoID
-        , e.SourceResidentDetailsID AS ResidentDetailsID
-        , e.EntityKey
-        , e.FullName
-
-        , COALESCE
-          (
-              action27.buildingActionExtraType1,
-              waitingRoot.buildingActionExtraType1
-          ) AS WaitingClassID
-
-        , (
-            SELECT COUNT_BIG(*)
-            FROM #FV_ValidAssign noHouse
-
-            WHERE noHouse.BuildingActionID_FK =
-                  action27.buildingActionID
-
-              AND noHouse.BuildingAssignTypeID_FK = 1
-
-              AND UPPER
-                  (
-                      LTRIM
-                      (
-                          RTRIM
-                          (
-                              ISNULL(noHouse.BuildingNo,N'')
-                          )
-                      )
-                  ) = N'NO_HOUSE'
-          ) AS NoHouseCount
-
-    INTO #FV_NormalAllocationRoots
-
-    FROM KFMC.Housing.BuildingAction action27
-
-    JOIN KFMC.Housing.BuildingAction waitingRoot
-        ON waitingRoot.buildingActionID = action27.buildingActionParentID
-       AND waitingRoot.buildingActionTypeID_FK = 1
-    JOIN Housing.BuildingAction migratedRoot
-      ON migratedRoot.buildingActionID=waitingRoot.buildingActionID
-     AND migratedRoot.buildingActionTypeID_FK=1
-     AND migratedRoot.buildingActionActive=1
-
-    JOIN #ExpectedResidents e
-        ON e.GeneralNo =
-           TRY_CONVERT(BIGINT, action27.generalNo_FK)
-
-    WHERE action27.buildingActionTypeID_FK = 27
-
-      AND COALESCE
-          (
-              action27.buildingActionExtraType1,
-              waitingRoot.buildingActionExtraType1
-          ) IN (1,2,3,4);
-
-
-    ------------------------------------------------------------
-    -- 13.7 Expected generated action table
-    ------------------------------------------------------------
-
-    CREATE TABLE #FV_ExpectedGeneratedActions
-    (
-          Marker                 NVARCHAR(400) NOT NULL
-        , EntityKey              NVARCHAR(100) NOT NULL
-        , GeneralNo              BIGINT NOT NULL
-        , ResidentInfoID         BIGINT NOT NULL
-        , ResidentDetailsID      BIGINT NULL
-        , FullName               NVARCHAR(1000) NULL
-
-        , GenerationKind         NVARCHAR(100) NOT NULL
-        , ExpectedActionTypeID   INT NOT NULL
-
-        , ExpectedBuildingID     BIGINT NULL
-        , ExpectedBuildingNo     NVARCHAR(400) NULL
-
-        , ExpectedParentToken    NVARCHAR(500) NULL
-
-        , ExpectedWaitingClassID INT NULL
-        , ExpectedInAssignPeriod INT NULL
-
-        , ExpectedNote           NVARCHAR(MAX) NULL
-        , ExpectedExtraInt1      BIGINT NULL
-
-        , ExpectedIdaraID        BIGINT NOT NULL
-        , ExpectedEntryDate      DATETIME NULL
-        , ExpectedEntryData      NVARCHAR(4000) NULL
-        , ExpectedHostName       NVARCHAR(4000) NULL
-    );
-
-
-    ------------------------------------------------------------
-    -- 13.8 NO_HOUSE twice -> generated Type 42
-    ------------------------------------------------------------
-
-    INSERT INTO #FV_ExpectedGeneratedActions
-    (
-          Marker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , GenerationKind
-        , ExpectedActionTypeID
-        , ExpectedBuildingID
-        , ExpectedBuildingNo
-        , ExpectedParentToken
-        , ExpectedWaitingClassID
-        , ExpectedInAssignPeriod
-        , ExpectedNote
-        , ExpectedExtraInt1
-        , ExpectedIdaraID
-        , ExpectedEntryDate
-        , ExpectedEntryData
-        , ExpectedHostName
-    )
-    SELECT
-          CONCAT(N'MoveData:NoHouse2:', root.Action27ID)
-
-        , root.EntityKey
-        , root.GeneralNo
-        , root.ResidentInfoID
-        , root.ResidentDetailsID
-        , root.FullName
-
-        , N'NO_HOUSE_2'
-        , 42
-        , NULL
-        , NULL
-
-        , CONCAT(N'ID:', root.Action27ID)
-
-        , root.WaitingClassID
-        , 0
-
-        , N'Eligibility cancelled after two legacy virtual allocations (No_house)'
-
-        , NULL
-        , @IdaraId
-
-        , COALESCE
-          (
-              virtualOffer.RejectionEntryDate,
-              virtualOffer.OfferEntryDate
-          )
-
-        , MoveData.fn_MapEntryData
-          (
-              COALESCE
-              (
-                  virtualOffer.RejectionEntryData,
-                  virtualOffer.OfferEntryData
-              )
-          )
-
-        , MoveData.fn_MapHostName
-          (
-              COALESCE
-              (
-                  virtualOffer.RejectionHostName,
-                  virtualOffer.OfferHostName
-              ),
-
-              COALESCE
-              (
-                  virtualOffer.RejectionEntryData,
-                  virtualOffer.OfferEntryData
-              )
-          )
-
-    FROM #FV_NormalAllocationRoots root
-
-    CROSS APPLY
-    (
-        SELECT TOP (1)
-              virtualRow.BuildingAssignID
-
-            , virtualRow.entryDate AS OfferEntryDate
-            , virtualRow.entryData AS OfferEntryData
-            , virtualRow.hostName AS OfferHostName
-
-            , rejection.entryDate AS RejectionEntryDate
-            , rejection.entryData AS RejectionEntryData
-            , rejection.hostName AS RejectionHostName
-
-        FROM #FV_ValidAssign virtualRow
-
-        OUTER APPLY
-        (
-            SELECT TOP (1)
-                  rejected.entryDate
-                , rejected.entryData
-                , rejected.hostName
-
-            FROM #FV_ValidAssign rejected
-
-            WHERE rejected.BuildingAssignTypeID_FK = 2
-              AND rejected.ParentBuildingAssignID =
-                  virtualRow.BuildingAssignID
-
-            ORDER BY rejected.BuildingAssignID DESC
-        ) rejection
-
-        WHERE virtualRow.BuildingActionID_FK =
-              root.Action27ID
-
-          AND virtualRow.BuildingAssignTypeID_FK = 1
-
-          AND UPPER
-              (
-                  LTRIM
-                  (
-                      RTRIM
-                      (
-                          ISNULL(virtualRow.BuildingNo,N'')
-                      )
-                  )
-              ) = N'NO_HOUSE'
-
-        ORDER BY virtualRow.BuildingAssignID DESC
-    ) virtualOffer
-
-    WHERE root.NoHouseCount >= 2;
-
-
-    ------------------------------------------------------------
-    -- 13.9 Real offers
-    ------------------------------------------------------------
-
-    ;WITH OfferBase AS
-    (
-        SELECT
-              root.Action27ID
-            , root.EntityKey
-            , root.GeneralNo
-            , root.ResidentInfoID
-            , root.ResidentDetailsID
-            , root.FullName
-            , root.WaitingClassID
-
-            , offer.BuildingAssignID AS OfferID
-
-            , ROW_NUMBER() OVER
-              (
-                  PARTITION BY root.Action27ID
-                  ORDER BY offer.BuildingAssignID
-              ) AS OfferNo
-
-            , offer.BuildingNo
-            , TRY_CONVERT
-              (
-                  BIGINT,
-                  sourceBuilding.buildingDetailsID
-              ) AS BuildingID
-
-            , offer.MeterReadValue
-
-            , offer.entryDate AS OfferEntryDate
-            , offer.entryData AS OfferEntryData
-            , offer.hostName AS OfferHostName
-
-            , rejection.BuildingAssignID AS RejectionID
-            , rejection.entryDate AS RejectionEntryDate
-            , rejection.entryData AS RejectionEntryData
-            , rejection.hostName AS RejectionHostName
-
-        FROM #FV_NormalAllocationRoots root
-
-        JOIN #FV_ValidAssign offer
-            ON offer.BuildingActionID_FK = root.Action27ID
-           AND offer.BuildingAssignTypeID_FK = 1
-
-        LEFT JOIN KFMC.Housing.BuildingDetails sourceBuilding
-            ON LTRIM(RTRIM(sourceBuilding.buildingDetailsNo))
-             = LTRIM(RTRIM(offer.BuildingNo))
-
-        OUTER APPLY
-        (
-            SELECT TOP (1)
-                  rejectRow.BuildingAssignID
-                , rejectRow.entryDate
-                , rejectRow.entryData
-                , rejectRow.hostName
-
-            FROM #FV_ValidAssign rejectRow
-
-            WHERE rejectRow.BuildingAssignTypeID_FK = 2
-              AND rejectRow.ParentBuildingAssignID =
-                  offer.BuildingAssignID
-
-            ORDER BY rejectRow.BuildingAssignID
-        ) rejection
-
-        WHERE root.NoHouseCount < 2
-
-          AND UPPER
-              (
-                  LTRIM
-                  (
-                      RTRIM
-                      (
-                          ISNULL(offer.BuildingNo,N'')
-                      )
-                  )
-              ) <> N'NO_HOUSE'
-    ),
-    OfferTokens AS
-    (
-        SELECT
-              o.*
-
-            , CASE
-                  WHEN o.OfferNo = 1 THEN 38
-                  ELSE 40
-              END AS OfferActionType
-
-            , CONCAT
-              (
-                  N'MoveData:Assign:',
-                  o.OfferID,
-                  N':',
-                  CASE
-                      WHEN o.OfferNo = 1 THEN 38
-                      ELSE 40
-                  END
-              ) AS OfferMarker
-
-            , CASE
-                  WHEN o.RejectionID IS NOT NULL
-                      THEN CONCAT
-                           (
-                               N'MoveData:Reject:',
-                               o.RejectionID,
-                               N':',
-                               CASE
-                                   WHEN o.OfferNo = 1 THEN 39
-                                   ELSE 42
-                               END
-                           )
-
-                  WHEN o.MeterReadValue IS NOT NULL
-                      THEN CONCAT
-                           (
-                               N'MoveData:Accept:',
-                               o.OfferID,
-                               N':47'
-                           )
-
-                  ELSE CONCAT
-                       (
-                           N'MoveData:Assign:',
-                           o.OfferID,
-                           N':',
-                           CASE
-                               WHEN o.OfferNo = 1 THEN 38
-                               ELSE 40
-                           END
-                       )
-              END AS FinalToken
-
-        FROM OfferBase o
-    )
-    SELECT
-          o.*
-        , CASE
-              WHEN o.OfferNo = 1
-                  THEN CONCAT(N'ID:', o.Action27ID)
-
-              ELSE LAG
-                   (
-                       CONCAT(N'MARKER:', o.FinalToken)
-                   ) OVER
-                   (
-                       PARTITION BY o.Action27ID
-                       ORDER BY o.OfferID
-                   )
-          END AS OfferParentToken
-
-    INTO #FV_RealOffers
-
-    FROM OfferTokens o;
-
-
-    ------------------------------------------------------------
-    -- Correct parent of offers after first offer.
-    --
-    -- LAG above must use the PREVIOUS row FinalToken.
-    ------------------------------------------------------------
-
-    ;WITH ParentFix AS
-    (
-        SELECT
-              OfferID
-            , CASE
-                  WHEN OfferNo = 1
-                      THEN CONCAT(N'ID:', Action27ID)
-
-                  ELSE CONCAT
-                       (
-                           N'MARKER:',
-                           LAG(FinalToken) OVER
-                           (
-                               PARTITION BY Action27ID
-                               ORDER BY OfferID
-                           )
-                       )
-              END AS CorrectParentToken
-
-        FROM #FV_RealOffers
-    )
-    UPDATE o
-       SET OfferParentToken = p.CorrectParentToken
-    FROM #FV_RealOffers o
-    JOIN ParentFix p
-      ON p.OfferID = o.OfferID;
-
-
-    ------------------------------------------------------------
-    -- Generated offer 38 / 40
-    ------------------------------------------------------------
-
-    INSERT INTO #FV_ExpectedGeneratedActions
-    (
-          Marker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , GenerationKind
-        , ExpectedActionTypeID
-        , ExpectedBuildingID
-        , ExpectedBuildingNo
-        , ExpectedParentToken
-        , ExpectedWaitingClassID
-        , ExpectedInAssignPeriod
-        , ExpectedNote
-        , ExpectedExtraInt1
-        , ExpectedIdaraID
-        , ExpectedEntryDate
-        , ExpectedEntryData
-        , ExpectedHostName
-    )
-    SELECT
-          OfferMarker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , N'ALLOCATION_OFFER'
-        , OfferActionType
-        , BuildingID
-        , BuildingNo
-        , OfferParentToken
-        , WaitingClassID
-        , 0
-        , NULL
-        , NULL
-        , @IdaraId
-        , OfferEntryDate
-        , MoveData.fn_MapEntryData(OfferEntryData)
-        , MoveData.fn_MapHostName
-          (
-              OfferHostName,
-              OfferEntryData
-          )
-    FROM #FV_RealOffers;
-
-
-    ------------------------------------------------------------
-    -- Generated rejection 39 / 42
-    ------------------------------------------------------------
-
-    INSERT INTO #FV_ExpectedGeneratedActions
-    (
-          Marker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , GenerationKind
-        , ExpectedActionTypeID
-        , ExpectedBuildingID
-        , ExpectedBuildingNo
-        , ExpectedParentToken
-        , ExpectedWaitingClassID
-        , ExpectedInAssignPeriod
-        , ExpectedNote
-        , ExpectedExtraInt1
-        , ExpectedIdaraID
-        , ExpectedEntryDate
-        , ExpectedEntryData
-        , ExpectedHostName
-    )
-    SELECT
-          CONCAT
-          (
-              N'MoveData:Reject:',
-              RejectionID,
-              N':',
-              CASE
-                  WHEN OfferNo = 1 THEN 39
-                  ELSE 42
-              END
-          )
-
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-
-        , N'ALLOCATION_REJECTION'
-
-        , CASE
-              WHEN OfferNo = 1 THEN 39
-              ELSE 42
-          END
-
-        , BuildingID
-        , BuildingNo
-
-        , CONCAT(N'MARKER:', OfferMarker)
-
-        , WaitingClassID
-        , 0
-
-        , NULL
-        , NULL
-        , @IdaraId
-
-        , RejectionEntryDate
-
-        , MoveData.fn_MapEntryData(RejectionEntryData)
-
-        , MoveData.fn_MapHostName
-          (
-              RejectionHostName,
-              RejectionEntryData
-          )
-
-    FROM #FV_RealOffers
-
-    WHERE RejectionID IS NOT NULL;
-
-
-    ------------------------------------------------------------
-    -- Generated accepted chain 45 -> 46 -> 47
-    ------------------------------------------------------------
-
-    INSERT INTO #FV_ExpectedGeneratedActions
-    (
-          Marker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , GenerationKind
-        , ExpectedActionTypeID
-        , ExpectedBuildingID
-        , ExpectedBuildingNo
-        , ExpectedParentToken
-        , ExpectedWaitingClassID
-        , ExpectedInAssignPeriod
-        , ExpectedNote
-        , ExpectedExtraInt1
-        , ExpectedIdaraID
-        , ExpectedEntryDate
-        , ExpectedEntryData
-        , ExpectedHostName
-    )
-    SELECT
-          CONCAT
-          (
-              N'MoveData:Accept:',
-              o.OfferID,
-              N':',
-              stage.StageType
-          )
-
-        , o.EntityKey
-        , o.GeneralNo
-        , o.ResidentInfoID
-        , o.ResidentDetailsID
-        , o.FullName
-
-        , N'ALLOCATION_ACCEPT_STAGE'
-
-        , stage.StageType
-
-        , o.BuildingID
-        , o.BuildingNo
-
-        , CASE stage.StageType
-              WHEN 45
-                  THEN CONCAT(N'MARKER:', o.OfferMarker)
-
-              WHEN 46
-                  THEN CONCAT
-                       (
-                           N'MARKER:MoveData:Accept:',
-                           o.OfferID,
-                           N':45'
-                       )
-
-              WHEN 47
-                  THEN CONCAT
-                       (
-                           N'MARKER:MoveData:Accept:',
-                           o.OfferID,
-                           N':46'
-                       )
-          END
-
-        , o.WaitingClassID
-        , 0
-        , NULL
-
-        , CASE
-              WHEN stage.StageType IN (46,47)
-                  THEN TRY_CONVERT(BIGINT, o.MeterReadValue)
-          END
-
-        , @IdaraId
-        , o.OfferEntryDate
-
-        , MoveData.fn_MapEntryData(o.OfferEntryData)
-
-        , MoveData.fn_MapHostName
-          (
-              o.OfferHostName,
-              o.OfferEntryData
-          )
-
-    FROM #FV_RealOffers o
-
-    CROSS JOIN
-    (
-        VALUES (45),(46),(47)
-    ) stage(StageType)
-
-    WHERE o.RejectionID IS NULL
-      AND o.MeterReadValue IS NOT NULL;
-
-
-    ------------------------------------------------------------
-    -- 13.10 Re-parent historical Type 2 after accepted 47
-    ------------------------------------------------------------
-
-    ;WITH ReparentEvents AS
-    (
-        SELECT
-              offer.Action27ID
-            , offer.OfferID
-
-            , housingAction.SourceActionID AS HousingActionID
-
-            , CONCAT
-              (
-                  N'MARKER:MoveData:Accept:',
-                  offer.OfferID,
-                  N':47'
-              ) AS ExpectedParentToken
-
-        FROM #FV_RealOffers offer
-
-        CROSS APPLY
-        (
-            SELECT TOP (1)
-                  expectedAction.SourceActionID
-
-            FROM #FV_ExpectedSourceActions expectedAction
-
-            WHERE expectedAction.GeneralNo = offer.GeneralNo
-              AND expectedAction.ExpectedActionTypeID = 2
-              AND expectedAction.SourceActionID >
-                  offer.Action27ID
-
-              AND UPPER
-                  (
-                      REPLACE
-                      (
-                          LTRIM
-                          (
-                              RTRIM
-                              (
-                                  ISNULL
-                                  (
-                                      expectedAction.buildingDetailsNo,
-                                      N''
-                                  )
-                              )
-                          ),
-                          N' ',
-                          N''
-                      )
-                  )
-                =
-                  UPPER
-                  (
-                      REPLACE
-                      (
-                          LTRIM
-                          (
-                              RTRIM
-                              (
-                                  ISNULL(offer.BuildingNo,N'')
-                              )
-                          ),
-                          N' ',
-                          N''
-                      )
-                  )
-
-            ORDER BY expectedAction.SourceActionID
-        ) housingAction
-
-        WHERE offer.RejectionID IS NULL
-          AND offer.MeterReadValue IS NOT NULL
-    ),
-    FinalReparent AS
-    (
-        SELECT
-              *
-            , ROW_NUMBER() OVER
-              (
-                  PARTITION BY HousingActionID
-                  ORDER BY
-                        Action27ID DESC
-                      , OfferID DESC
-              ) AS rn
-
-        FROM ReparentEvents
-    )
-    UPDATE expectedAction
-       SET ExpectedParentToken =
-           finalParent.ExpectedParentToken
-
-    FROM #FV_ExpectedSourceActions expectedAction
-
-    JOIN FinalReparent finalParent
-        ON finalParent.HousingActionID =
-           expectedAction.SourceActionID
-       AND finalParent.rn = 1;
-
-
-    ------------------------------------------------------------
-    -- 13.11 Letter housing generated 45
-    ------------------------------------------------------------
-
-    ;WITH LetterCandidates AS
-    (
-        SELECT
-              letterRoot.buildingActionID AS LetterRootID
-
-            , e.EntityKey
-            , e.GeneralNo
-            , e.SourceResidentInfoID AS ResidentInfoID
-            , e.SourceResidentDetailsID AS ResidentDetailsID
-            , e.FullName
-
-            , oldAction27.buildingActionID AS OldAction27ID
-
-            , realOffer.BuildingAssignID AS OfferID
-            , realOffer.BuildingNo
-
-            , TRY_CONVERT
-              (
-                  BIGINT,
-                  sourceBuilding.buildingDetailsID
-              ) AS BuildingID
-
-            , realOffer.entryDate AS OfferEntryDate
-            , realOffer.entryData AS OfferEntryData
-            , realOffer.hostName AS OfferHostName
-
-        FROM KFMC.Housing.BuildingAction oldAction27
-
-        JOIN KFMC.Housing.BuildingAction letterRoot
-            ON letterRoot.buildingActionID =
-               oldAction27.buildingActionParentID
-           AND letterRoot.buildingActionTypeID_FK = 7
-
-        JOIN #ExpectedResidents e
-            ON e.GeneralNo =
-               TRY_CONVERT(BIGINT, letterRoot.generalNo_FK)
-
-        CROSS APPLY
-        (
-            SELECT TOP (1)
-                  offer.*
-
-            FROM #FV_ValidAssign offer
-
-            WHERE offer.BuildingActionID_FK =
-                  oldAction27.buildingActionID
-
-              AND offer.BuildingAssignTypeID_FK = 1
-
-              AND UPPER
-                  (
-                      LTRIM
-                      (
-                          RTRIM
-                          (
-                              ISNULL(offer.BuildingNo,N'')
-                          )
-                      )
-                  ) <> N'NO_HOUSE'
-
-              AND NOT EXISTS
-                  (
-                      SELECT 1
-                      FROM #FV_ValidAssign rejectRow
-
-                      WHERE rejectRow.BuildingAssignTypeID_FK = 2
-                        AND rejectRow.ParentBuildingAssignID =
-                            offer.BuildingAssignID
-                  )
-
-            ORDER BY offer.BuildingAssignID DESC
-        ) realOffer
-
-        LEFT JOIN KFMC.Housing.BuildingDetails sourceBuilding
-            ON LTRIM(RTRIM(sourceBuilding.buildingDetailsNo))
-             = LTRIM(RTRIM(realOffer.BuildingNo))
-
-        WHERE oldAction27.buildingActionTypeID_FK = 27
-
-          AND NOT EXISTS
-          (
-              SELECT 1
-              FROM #FV_ExpectedSourceActions housed
-
-              WHERE housed.GeneralNo = e.GeneralNo
-                AND housed.ExpectedActionTypeID = 2
-                AND housed.SourceActionID >
-                    oldAction27.buildingActionID
-
-                AND UPPER
-                    (
-                        REPLACE
-                        (
-                            LTRIM
-                            (
-                                RTRIM
-                                (
-                                    ISNULL
-                                    (
-                                        housed.buildingDetailsNo,
-                                        N''
-                                    )
-                                )
-                            ),
-                            N' ',
-                            N''
-                        )
-                    )
-                  =
-                    UPPER
-                    (
-                        REPLACE
-                        (
-                            LTRIM
-                            (
-                                RTRIM
-                                (
-                                    ISNULL(realOffer.BuildingNo,N'')
-                                )
-                            ),
-                            N' ',
-                            N''
-                        )
-                    )
-          )
-    )
-    INSERT INTO #FV_ExpectedGeneratedActions
-    (
-          Marker
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , GenerationKind
-        , ExpectedActionTypeID
-        , ExpectedBuildingID
-        , ExpectedBuildingNo
-        , ExpectedParentToken
-        , ExpectedWaitingClassID
-        , ExpectedInAssignPeriod
-        , ExpectedNote
-        , ExpectedExtraInt1
-        , ExpectedIdaraID
-        , ExpectedEntryDate
-        , ExpectedEntryData
-        , ExpectedHostName
-    )
-    SELECT
-          CONCAT(N'MoveData:Letter45:', OfferID)
-        , EntityKey
-        , GeneralNo
-        , ResidentInfoID
-        , ResidentDetailsID
-        , FullName
-        , N'LETTER_HOUSING_45'
-        , 45
-        , BuildingID
-        , BuildingNo
-        , CONCAT(N'ID:', LetterRootID)
-        , NULL
-        , NULL
-        , NULL
-        , NULL
-        , @IdaraId
-        , OfferEntryDate
-        , MoveData.fn_MapEntryData(OfferEntryData)
-        , MoveData.fn_MapHostName
-          (
-              OfferHostName,
-              OfferEntryData
-          )
-    FROM LetterCandidates;
-
-
-    ------------------------------------------------------------
-    -- 13.12 Missing SOURCE actions
+    -- 13.5 FIX_FINAL_ALLOCATION_EXPECTATIONS_V1
+-- Build expected actions from retained source assignments and original legacy chains.
+-- Never use a generated target action to determine its own expected values.
+SELECT s.BuildingAssignID,s.GeneralNo,s.BuildingActionID_FK,
+       s.BuildingAssignTypeID_FK,m.ParentBuildingAssignID,
+       s.BuildingNo,s.BuildingAssignStatusID_FK,s.MeterReadValue,
+       s.Note,s.entryDate,s.entryData,s.hostName
+INTO #FV_ValidAssign
+FROM KFMC.Housing.BuildingAssign s
+JOIN Housing.BuildingAssign m ON m.BuildingAssignID=s.BuildingAssignID
+JOIN KFMC.Housing.BuildingAction a ON a.buildingActionID=s.BuildingActionID_FK
+    AND CONVERT(nvarchar(100),a.generalNo_FK)=CONVERT(nvarchar(100),s.GeneralNo)
+JOIN #ExpectedResidents e ON e.GeneralNo=TRY_CONVERT(bigint,a.generalNo_FK)
+JOIN KFMC.Housing.ResidentInfo sr ON sr.residentInfoID=e.SourceResidentInfoID
+    AND sr.residentInfoActive=1
+JOIN Housing.ResidentInfo tr ON tr.residentInfoID=e.SourceResidentInfoID
+    AND tr.residentInfoActive=1
+WHERE a.generalNo_FK NOT IN (0,1,18) AND m.GeneralNo=s.GeneralNo;
+CREATE UNIQUE CLUSTERED INDEX IX_FV_VA ON #FV_ValidAssign(BuildingAssignID);
+CREATE INDEX IX_FV_VA_Owner ON #FV_ValidAssign(BuildingActionID_FK,BuildingAssignTypeID_FK);
+CREATE INDEX IX_FV_VA_Parent ON #FV_ValidAssign(ParentBuildingAssignID,BuildingAssignTypeID_FK);
+
+-- 13.6 Eligible main-class owners, including proven completed class mismatch.
+SELECT DISTINCT a.buildingActionID AS Action27ID,r.buildingActionID AS WaitingRootID,
+       e.EntityKey,e.GeneralNo,e.SourceResidentInfoID AS ResidentInfoID,
+       e.SourceResidentDetailsID AS ResidentDetailsID,e.FullName,
+       CONVERT(int,r.buildingActionExtraType1) AS WaitingClassID
+INTO #FV_NormalAllocationRoots
+FROM KFMC.Housing.BuildingAction a
+JOIN KFMC.Housing.BuildingAction r ON r.buildingActionID=a.buildingActionParentID
+    AND r.buildingActionTypeID_FK=1 AND r.buildingActionActive=1
+JOIN #ExpectedResidents e ON e.GeneralNo=TRY_CONVERT(bigint,a.generalNo_FK)
+JOIN Housing.BuildingAction ma ON ma.buildingActionID=a.buildingActionID
+    AND ma.buildingActionTypeID_FK=27 AND ma.buildingActionActive=1
+    AND ma.IdaraId_FK=@IdaraId AND ma.residentInfoID_FK=e.SourceResidentInfoID
+JOIN Housing.BuildingAction mr ON mr.buildingActionID=r.buildingActionID
+    AND mr.buildingActionTypeID_FK=1 AND mr.buildingActionActive=1
+    AND mr.IdaraId_FK=@IdaraId AND mr.generalNo_FK=ma.generalNo_FK
+    AND ma.buildingActionParentID=mr.buildingActionID
+JOIN Housing.ResidentInfo tr ON tr.residentInfoID=ma.residentInfoID_FK AND tr.residentInfoActive=1
+WHERE a.buildingActionTypeID_FK=27 AND a.buildingActionActive=1
+  AND a.generalNo_FK=r.generalNo_FK
+  AND CONVERT(nvarchar(100),a.generalNo_FK)=CONVERT(nvarchar(100),ma.generalNo_FK)
+  AND COALESCE(a.buildingActionExtraType1,r.buildingActionExtraType1) IN (1,2,3,4)
+  AND r.buildingActionExtraType1 IN (1,2,3,4)
+  AND mr.buildingActionExtraType1=r.buildingActionExtraType1
+  AND (r.buildingActionExtraType1=COALESCE(a.buildingActionExtraType1,r.buildingActionExtraType1)
+    OR (a.buildingActionExtraType1 IN (1,2,3,4)
+      AND ma.buildingActionExtraType1=a.buildingActionExtraType1
+      AND EXISTS (
+        SELECT 1 FROM #FV_ValidAssign f
+        JOIN KFMC.Housing.BuildingAction sh ON sh.generalNo_FK=a.generalNo_FK
+          AND sh.buildingActionTypeID_FK=2 AND sh.buildingActionActive=1
+          AND sh.buildingActionID>a.buildingActionID
+          AND sh.buildingActionParentID IN (a.buildingActionID,r.buildingActionID)
+        JOIN Housing.BuildingAction th ON th.buildingActionID=sh.buildingActionID
+          AND th.buildingActionTypeID_FK=2 AND th.buildingActionActive=1
+          AND th.residentInfoID_FK=ma.residentInfoID_FK AND th.generalNo_FK=ma.generalNo_FK
+          AND th.IdaraId_FK=@IdaraId
+        JOIN Housing.BuildingDetails bd ON bd.buildingDetailsID=th.buildingDetailsID_FK AND bd.IdaraId_FK=@IdaraId
+        WHERE f.BuildingActionID_FK=a.buildingActionID AND f.GeneralNo=ma.generalNo_FK
+          AND f.BuildingAssignTypeID_FK=1 AND f.BuildingAssignStatusID_FK=4
+          AND f.MeterReadValue IS NOT NULL AND NULLIF(LTRIM(RTRIM(f.BuildingNo)),N'') IS NOT NULL
+          AND UPPER(LTRIM(RTRIM(f.BuildingNo)))<>N'NO_HOUSE'
+          AND UPPER(REPLACE(LTRIM(RTRIM(f.BuildingNo)),N' ',N''))=UPPER(REPLACE(LTRIM(RTRIM(sh.buildingDetailsNo)),N' ',N''))
+          AND UPPER(REPLACE(LTRIM(RTRIM(f.BuildingNo)),N' ',N''))=UPPER(REPLACE(LTRIM(RTRIM(bd.buildingDetailsNo)),N' ',N''))
+          AND NOT EXISTS (SELECT 1 FROM #FV_ValidAssign response WHERE response.ParentBuildingAssignID=f.BuildingAssignID AND response.BuildingAssignTypeID_FK=2)
+      )));
+CREATE UNIQUE CLUSTERED INDEX IX_FV_Owners ON #FV_NormalAllocationRoots(Action27ID);
+
+-- 13.7 Reconstruct the pre-generation tree from expected source parents.
+SELECT s.SourceActionID AS ActionID,s.ExpectedActionTypeID AS ActionType,
+       TRY_CONVERT(bigint,SUBSTRING(s.ExpectedParentToken,4,500)) AS ParentID,
+       s.GeneralNo,s.ResidentInfoID,s.buildingDetailsNo,s.buildingActionExtraText4
+INTO #FV_PreGenerationEdges
+FROM #FV_ExpectedSourceActions s
+JOIN Housing.BuildingAction retained ON retained.buildingActionID=s.SourceActionID
+WHERE s.buildingActionActive=1 AND retained.buildingActionActive=1;
+CREATE INDEX IX_FV_PreGenParent ON #FV_PreGenerationEdges(ParentID);
+;WITH Roots AS (SELECT DISTINCT WaitingRootID FROM #FV_NormalAllocationRoots),
+Tree AS (
+ SELECT r.WaitingRootID,e.* FROM Roots r JOIN #FV_PreGenerationEdges e ON e.ActionID=r.WaitingRootID
+ UNION ALL
+ SELECT p.WaitingRootID,e.* FROM Tree p JOIN #FV_PreGenerationEdges e ON e.ParentID=p.ActionID
+)
+SELECT * INTO #FV_PreGenerationTree FROM Tree OPTION(MAXRECURSION 32767);
+CREATE INDEX IX_FV_PreGenRoot ON #FV_PreGenerationTree(WaitingRootID,ActionType);
+
+-- 13.8 Every retained offer, including virtual offers, with latest response.
+SELECT r.*, f.BuildingAssignID AS OfferID,
+       CONVERT(bit,CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(f.BuildingNo,N''))))=N'NO_HOUSE' THEN 1 ELSE 0 END) AS IsNoHouse,
+       CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(f.BuildingNo,N''))))=N'NO_HOUSE' THEN NULL ELSE f.BuildingNo END AS BuildingNo,
+       CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(f.BuildingNo,N''))))=N'NO_HOUSE' THEN NULL ELSE bd.BuildingID END AS BuildingID,
+       f.BuildingAssignStatusID_FK AS OfferStatus,f.MeterReadValue,
+       f.entryDate AS OfferEntryDate,f.entryData AS OfferEntryData,f.hostName AS OfferHostName,f.Note AS OfferNote,
+       response.BuildingAssignID AS ResponseID,response.BuildingAssignStatusID_FK AS ResponseStatus,
+       response.entryDate AS ResponseEntryDate,response.entryData AS ResponseEntryData,response.hostName AS ResponseHostName,response.Note AS ResponseNote
+INTO #FV_AllOffers
+FROM #FV_NormalAllocationRoots r
+JOIN #FV_ValidAssign f ON f.BuildingActionID_FK=r.Action27ID AND f.GeneralNo=r.GeneralNo AND f.BuildingAssignTypeID_FK=1
+OUTER APPLY (SELECT TOP(1) x.* FROM #FV_ValidAssign x
+ WHERE x.ParentBuildingAssignID=f.BuildingAssignID AND x.BuildingAssignTypeID_FK=2
+   AND x.GeneralNo=f.GeneralNo AND x.BuildingActionID_FK=f.BuildingActionID_FK
+ ORDER BY x.entryDate DESC,x.BuildingAssignID DESC) response
+OUTER APPLY (SELECT CASE WHEN COUNT_BIG(*)=1 THEN MIN(t.buildingDetailsID) END AS BuildingID
+ FROM KFMC.Housing.BuildingDetails s JOIN Housing.BuildingDetails t ON t.buildingDetailsID=s.buildingDetailsID
+ WHERE LTRIM(RTRIM(s.buildingDetailsNo))=LTRIM(RTRIM(f.BuildingNo))) bd;
+CREATE UNIQUE CLUSTERED INDEX IX_FV_AllOffers ON #FV_AllOffers(OfferID);
+CREATE INDEX IX_FV_AllOffersOwner ON #FV_AllOffers(Action27ID,OfferID);
+
+-- Protect already housed roots and other retained operative branches.
+SELECT r.Action27ID,r.WaitingRootID,h.HousingCount,h.ProtectedHousingID,accepted.AcceptedOfferID,
+       CONVERT(bit,CASE WHEN owners.OwnerCount<>1 OR h.HousingCount>1 THEN 1
+         WHEN h.HousingCount=1 AND (accepted.AcceptedOfferID IS NULL
+           OR EXISTS(SELECT 1 FROM #FV_AllOffers f WHERE f.Action27ID=r.Action27ID AND f.OfferID<accepted.AcceptedOfferID AND ISNULL(f.ResponseStatus,-1) NOT IN (5,6))
+           OR (SELECT COUNT(*) FROM #FV_AllOffers f WHERE f.Action27ID=r.Action27ID AND f.OfferID<accepted.AcceptedOfferID)>1) THEN 1
+         WHEN h.HousingCount=0 AND EXISTS(SELECT 1 FROM #FV_PreGenerationTree t WHERE t.WaitingRootID=r.WaitingRootID AND t.ActionID<>r.WaitingRootID
+           AND t.ActionType NOT IN (18,27) AND ISNULL(t.buildingActionExtraText4,N'') NOT LIKE N'MoveData:Assign:%'
+           AND ISNULL(t.buildingActionExtraText4,N'') NOT LIKE N'MoveData:Reject:%' AND ISNULL(t.buildingActionExtraText4,N'') NOT LIKE N'MoveData:Accept:%') THEN 1
+         ELSE 0 END) AS Blocked
+INTO #FV_OwnerProtection
+FROM #FV_NormalAllocationRoots r
+CROSS APPLY(SELECT COUNT(*) AS OwnerCount FROM #FV_NormalAllocationRoots x WHERE x.WaitingRootID=r.WaitingRootID) owners
+CROSS APPLY(SELECT COUNT(*) AS HousingCount,MIN(t.ActionID) AS ProtectedHousingID FROM #FV_PreGenerationTree t WHERE t.WaitingRootID=r.WaitingRootID AND t.ActionType=2) h
+OUTER APPLY(SELECT CASE WHEN COUNT_BIG(*)=1 THEN MIN(f.OfferID) END AS AcceptedOfferID
+ FROM #FV_AllOffers f JOIN #FV_PreGenerationTree t ON t.WaitingRootID=r.WaitingRootID AND t.ActionID=h.ProtectedHousingID
+ AND t.GeneralNo=r.GeneralNo AND t.ResidentInfoID=r.ResidentInfoID
+ WHERE f.Action27ID=r.Action27ID AND f.IsNoHouse=0 AND f.BuildingID IS NOT NULL AND f.ResponseID IS NULL
+ AND f.MeterReadValue IS NOT NULL AND t.ParentID IN (r.Action27ID,r.WaitingRootID)
+ AND UPPER(REPLACE(LTRIM(RTRIM(f.BuildingNo)),N' ',N''))=UPPER(REPLACE(LTRIM(RTRIM(t.buildingDetailsNo)),N' ',N''))) accepted;
+
+-- 13.9 At most two offers; an offer is followed by another only after valid rejection.
+;WITH Ranked AS (
+ SELECT f.*,p.HousingCount,p.ProtectedHousingID,p.AcceptedOfferID,
+  ROW_NUMBER() OVER(PARTITION BY f.Action27ID ORDER BY f.OfferID) AS OfferNo,
+  CONVERT(bit,CASE WHEN f.ResponseStatus IN (5,6) THEN 1 ELSE 0 END) AS IsRejected,
+  CONVERT(bit,CASE WHEN (f.IsNoHouse=1 AND ISNULL(f.ResponseStatus,-1) NOT IN (5,6))
+   OR (f.ResponseID IS NOT NULL AND ISNULL(f.ResponseStatus,-1) NOT IN (5,6))
+   OR (f.IsNoHouse=0 AND f.BuildingID IS NULL)
+   OR (ISNULL(f.ResponseStatus,-1) NOT IN (5,6) AND p.HousingCount=0 AND f.OfferStatus=4)
+   THEN 0 ELSE 1 END) AS IsValid
+ FROM #FV_AllOffers f JOIN #FV_OwnerProtection p ON p.Action27ID=f.Action27ID AND p.Blocked=0
+ WHERE p.HousingCount=0 OR f.OfferID<=p.AcceptedOfferID
+), Tokens AS (
+ SELECT r.*, CASE WHEN OfferNo=1 THEN 38 ELSE 40 END AS OfferActionType,
+   CONCAT(N'MoveData:Assign:',OfferID,N':',CASE WHEN OfferNo=1 THEN 38 ELSE 40 END) AS OfferMarker,
+   LAG(CONCAT(N'MARKER:MoveData:Reject:',ResponseID,N':39')) OVER(PARTITION BY Action27ID ORDER BY OfferID) AS PreviousRejectToken,
+   LAG(CASE WHEN IsValid=1 AND IsRejected=1 THEN 1 ELSE 0 END) OVER(PARTITION BY Action27ID ORDER BY OfferID) AS PriorValidReject
+ FROM Ranked r
+)
+SELECT *, CASE WHEN OfferNo=1 THEN CONCAT(N'ID:',Action27ID) ELSE PreviousRejectToken END AS OfferParentToken,
+       CASE WHEN IsRejected=0 AND HousingCount=0 AND OfferStatus IN (2,3) THEN 45
+            WHEN IsRejected=0 AND MeterReadValue IS NOT NULL THEN 47 END AS LastAcceptStage
+INTO #FV_RealOffers
+FROM Tokens WHERE IsValid=1 AND (OfferNo=1 OR (OfferNo=2 AND PriorValidReject=1));
+
+CREATE TABLE #FV_ExpectedGeneratedActions
+(
+ Marker nvarchar(400) NOT NULL, EntityKey nvarchar(100) NOT NULL,
+ GeneralNo bigint NOT NULL, ResidentInfoID bigint NOT NULL, ResidentDetailsID bigint NULL,FullName nvarchar(1000) NULL,
+ GenerationKind nvarchar(100) NOT NULL,ExpectedActionTypeID int NOT NULL,
+ ExpectedBuildingID bigint NULL,ExpectedBuildingNo nvarchar(400) NULL,ExpectedParentToken nvarchar(500) NULL,
+ ExpectedWaitingClassID int NULL,ExpectedInAssignPeriod int NULL,ExpectedNote nvarchar(max) NULL,ExpectedExtraInt1 bigint NULL,
+ ExpectedIdaraID bigint NOT NULL,ExpectedEntryDate datetime NULL,ExpectedEntryData nvarchar(4000) NULL,ExpectedHostName nvarchar(4000) NULL,
+ ExpectedPeriodDescription nvarchar(400) NULL
+);
+INSERT #FV_ExpectedGeneratedActions
+SELECT OfferMarker,EntityKey,GeneralNo,ResidentInfoID,ResidentDetailsID,FullName,N'ALLOCATION_OFFER',OfferActionType,
+ BuildingID,BuildingNo,OfferParentToken,WaitingClassID,0,LEFT(OfferNote,1000),NULL,@IdaraId,OfferEntryDate,
+ MoveData.fn_MapEntryData(OfferEntryData),MoveData.fn_MapHostName(OfferHostName,OfferEntryData),CONCAT(N'Legacy allocation migration - WaitingClass ',WaitingClassID)
+FROM #FV_RealOffers;
+INSERT #FV_ExpectedGeneratedActions
+SELECT CONCAT(N'MoveData:Reject:',ResponseID,N':',CASE WHEN OfferNo=1 THEN 39 ELSE 42 END),EntityKey,GeneralNo,ResidentInfoID,ResidentDetailsID,FullName,
+ N'ALLOCATION_REJECTION',CASE WHEN OfferNo=1 THEN 39 ELSE 42 END,BuildingID,BuildingNo,CONCAT(N'MARKER:',OfferMarker),WaitingClassID,0,
+ LEFT(ResponseNote,1000),NULL,@IdaraId,ResponseEntryDate,MoveData.fn_MapEntryData(ResponseEntryData),MoveData.fn_MapHostName(ResponseHostName,ResponseEntryData),
+ CONCAT(N'Legacy allocation migration - WaitingClass ',WaitingClassID)
+FROM #FV_RealOffers WHERE IsRejected=1;
+INSERT #FV_ExpectedGeneratedActions
+SELECT CONCAT(N'MoveData:Accept:',o.OfferID,N':',s.StageType),o.EntityKey,o.GeneralNo,o.ResidentInfoID,o.ResidentDetailsID,o.FullName,
+ N'ALLOCATION_ACCEPT_STAGE',s.StageType,o.BuildingID,o.BuildingNo,
+ CASE WHEN s.StageType=45 THEN CONCAT(N'MARKER:',o.OfferMarker) ELSE CONCAT(N'MARKER:MoveData:Accept:',o.OfferID,N':',s.StageType-1) END,
+ o.WaitingClassID,0,NULL,CASE WHEN s.StageType IN (46,47) THEN o.MeterReadValue END,@IdaraId,o.OfferEntryDate,
+ MoveData.fn_MapEntryData(o.OfferEntryData),MoveData.fn_MapHostName(o.OfferHostName,o.OfferEntryData),CONCAT(N'Legacy allocation migration - WaitingClass ',o.WaitingClassID)
+FROM #FV_RealOffers o CROSS JOIN (VALUES(45),(46),(47)) s(StageType)
+WHERE o.IsRejected=0 AND s.StageType<=o.LastAcceptStage;
+
+-- 13.10 Expected reparenting: only the uniquely matched protected housing.
+UPDATE e SET ExpectedParentToken=CONCAT(N'MARKER:MoveData:Accept:',o.OfferID,N':47')
+FROM #FV_ExpectedSourceActions e JOIN #FV_RealOffers o ON o.ProtectedHousingID=e.SourceActionID
+WHERE o.HousingCount=1 AND o.OfferID=o.AcceptedOfferID AND o.LastAcceptStage=47;
+
+-- 13.11 Independent carry-forward expectations from source building operations.
+-- Use retained legacy building-only operations, not post-migration view results or generated markers.
+SELECT o.*,op.ActionType AS HouseActionType,op.ActionDate AS HouseActionDate,
+  hp.AssignPeriodID AS HistoricalPeriodID,
+  CASE WHEN op.ActionType=4 AND op.ActionDate>o.OfferEntryDate AND o.LastAcceptStage IS NULL THEN N'MAINTENANCE_CANCEL'
+       WHEN op.ActionType=5 AND op.ActionDate<o.OfferEntryDate THEN N'CONTINUE' ELSE N'REVIEW' END AS Resolution
+INTO #FV_CarryExpected
+FROM #FV_RealOffers o
+OUTER APPLY(SELECT TOP(1) s.buildingActionTypeID_FK AS ActionType,s.entryDate AS ActionDate
+ FROM KFMC.Housing.BuildingAction s JOIN Housing.BuildingAction t ON t.buildingActionID=s.buildingActionID
+ WHERE t.buildingDetailsID_FK=o.BuildingID AND t.IdaraId_FK=@IdaraId
+   AND t.buildingActionActive=1 AND s.buildingActionActive=1 AND t.residentInfoID_FK IS NULL AND s.generalNo_FK IS NULL
+   AND t.buildingActionTypeID_FK=s.buildingActionTypeID_FK AND t.entryDate=s.entryDate
+   AND s.buildingActionTypeID_FK IN (4,5,9,10,11,12,13,14,15,16,17,29,30,31,62)
+ ORDER BY s.entryDate DESC,s.buildingActionID DESC) op
+OUTER APPLY(SELECT CASE WHEN COUNT_BIG(*)=1 THEN MIN(p.AssignPeriodID) END AS AssignPeriodID FROM Housing.AssignPeriod p
+ WHERE p.IdaraId_FK=@IdaraId AND p.WaitingClassID_FK=o.WaitingClassID
+ AND p.AssignPeriodDescrption=CONCAT(N'Legacy allocation migration - WaitingClass ',o.WaitingClassID)) hp
+WHERE o.IsRejected=0 AND o.HousingCount=0 AND o.IsNoHouse=0
+ AND ((o.LastAcceptStage IS NULL AND o.OfferStatus=1 AND o.MeterReadValue IS NULL) OR o.LastAcceptStage=45);
+IF EXISTS(SELECT 1 FROM #FV_CarryExpected WHERE Resolution=N'REVIEW' OR HistoricalPeriodID IS NULL)
+BEGIN
+ SELECT Action27ID,OfferID,BuildingID,OfferStatus,LastAcceptStage,HouseActionType,HouseActionDate,Resolution,HistoricalPeriodID
+ FROM #FV_CarryExpected WHERE Resolution=N'REVIEW' OR HistoricalPeriodID IS NULL;
+ THROW 61221,N'Unresolved source evidence for continuation expectations.',1;
+END;
+UPDATE e SET ExpectedInAssignPeriod=CASE WHEN e.ExpectedActionTypeID IN (38,40) THEN 1 ELSE 0 END,
+ ExpectedPeriodDescription=CONCAT(N'استكمال تخصيصات مرحلة - محضر ',c.HistoricalPeriodID)
+FROM #FV_ExpectedGeneratedActions e JOIN #FV_CarryExpected c ON c.Resolution=N'CONTINUE'
+ AND (e.Marker=c.OfferMarker OR (c.LastAcceptStage=45 AND e.Marker=CONCAT(N'MoveData:Accept:',c.OfferID,N':45')));
+INSERT #FV_ExpectedGeneratedActions
+SELECT CONCAT(N'MoveData:MaintenanceExclude:',OfferID),EntityKey,GeneralNo,ResidentInfoID,ResidentDetailsID,FullName,N'MAINTENANCE_EXCLUSION',44,
+ BuildingID,BuildingNo,CONCAT(N'MARKER:',OfferMarker),WaitingClassID,NULL,N'استبعاد إداري أثناء الترحيل: أرسل المنزل للصيانة بعد التخصيص؛ لا يحتسب رفضاً.',NULL,@IdaraId,
+ HouseActionDate,NULL,N'Data Migration',CONCAT(N'Legacy allocation migration - WaitingClass ',WaitingClassID)
+FROM #FV_CarryExpected WHERE Resolution=N'MAINTENANCE_CANCEL';
+INSERT #FV_ExpectedGeneratedActions
+SELECT CONCAT(N'MoveData:MaintenanceReturn:',OfferID),EntityKey,GeneralNo,ResidentInfoID,ResidentDetailsID,FullName,N'MAINTENANCE_RETURN',
+ CASE OfferActionType WHEN 38 THEN 27 ELSE 39 END,NULL,NULL,CONCAT(N'MARKER:MoveData:MaintenanceExclude:',OfferID),NULL,NULL,
+ N'إعادة إلى التخصيص بسبب استبعاد إداري للصيانة، دون رفض إضافي.',NULL,@IdaraId,HouseActionDate,NULL,N'Data Migration',NULL
+FROM #FV_CarryExpected WHERE Resolution=N'MAINTENANCE_CANCEL';
+CREATE UNIQUE CLUSTERED INDEX IX_FV_ExpectedMarkers ON #FV_ExpectedGeneratedActions(Marker);
+-- No generated Letter45: preserve legacy side-class 27 -> 2 source links.
+
+-- 13.12 Missing SOURCE actions
     ------------------------------------------------------------
 
     INSERT INTO #ValidationIssues
@@ -4362,16 +3589,7 @@ sourceAction.buildingActionParentID
          CONVERT(NVARCHAR(MAX),period.PeriodIdaraID)),
 
         (N'AssignPeriod.Description',
-         CASE
-             WHEN e.ExpectedWaitingClassID IS NULL
-                 THEN NULL
-             ELSE CONCAT
-                  (
-                      N'Legacy allocation migration - WaitingClass ',
-                      e.ExpectedWaitingClassID
-                  )
-         END,
-         CONVERT(NVARCHAR(MAX),period.AssignPeriodDescrption))
+         CONVERT(NVARCHAR(MAX),e.ExpectedPeriodDescription), CONVERT(NVARCHAR(MAX),period.AssignPeriodDescrption))
 
     ) v(FieldName,ExpectedValue,ActualValue)
 

@@ -1622,7 +1622,17 @@ namespace SmartFoundation.Mvc.Controllers.IncomeSystem
             Name = "p08",
             Type = "hidden",
             Value = Guid.NewGuid().ToString("D")
-        }
+        },
+        new FieldConfig
+        {
+            Name = "p49",
+            Type = "hidden"
+        },
+        new FieldConfig
+        {
+            Name = "p50",
+            Type = "hidden"
+        },
     },
 
                 Buttons = new List<FormButtonConfig>
@@ -1692,6 +1702,16 @@ namespace SmartFoundation.Mvc.Controllers.IncomeSystem
         new FieldConfig
         {
             Name = "p22",
+            Type = "hidden"
+        },
+        new FieldConfig
+        {
+            Name = "p49",
+            Type = "hidden"
+        },
+        new FieldConfig
+        {
+            Name = "p50",
             Type = "hidden"
         },
         new FieldConfig
@@ -1951,6 +1971,16 @@ namespace SmartFoundation.Mvc.Controllers.IncomeSystem
             Required = true,
             ColCss = "12"
         },
+        new FieldConfig
+        {
+            Name = "p49",
+            Type = "hidden"
+        },
+        new FieldConfig
+        {
+            Name = "p50",
+            Type = "hidden"
+        },
 
         new FieldConfig
         {
@@ -2000,6 +2030,7 @@ namespace SmartFoundation.Mvc.Controllers.IncomeSystem
         {
             PageTitle = "تفاصيل الرصيد العام",
             PanelTitle = "السدادات",
+            AllowMultipleSelection = true,
 
             RowIdField = "paymentID",
 
@@ -2133,20 +2164,44 @@ Toolbar = new TableToolbarConfig
         ModalTitle = "إعادة مبلغ للمستفيد",
         OpenForm = generalRefundForm,
 
-        Meta = new Dictionary<string, object?>
-        {
-            ["formParamMap"] = new Dictionary<string, string>
-            {
-                ["p01"] = "residentInfoID",
-                ["p02"] = "BillChargeTypeID",
-                ["p03"] = "paymentID",
-                ["p09"] = "AvailableAmount"
-            }
-        },
+       Meta = new Dictionary<string, object?>
+{
+    ["batchEnabled"] = true,
+    ["batchSubmitEnabled"] = true,
+    ["batchSubmitMode"] = "nativeCrud",
+
+    ["batchIdField"] = "paymentID",
+    ["batchIdJsonKey"] = "paymentID",
+    ["batchAmountField"] = "AvailableAmount",
+    ["batchMaxSelection"] = 100,
+
+    ["batchSourceField"] = "p03",
+    ["batchTotalField"] = "p04",
+    ["batchAvailableField"] = "p09",
+    ["batchJsonField1"] = "p49",
+    ["batchJsonField2"] = "p50",
+
+    ["batchItemLabel"] = "السداد رقم",
+    ["batchTotalLabel"] = "إجمالي المبلغ المطلوب إعادته",
+
+    ["batchRequireSameFields"] = new List<string>
+    {
+        "residentInfoID",
+        "BillChargeTypeID"
+    },
+
+    ["formParamMap"] = new Dictionary<string, string>
+    {
+        ["p01"] = "residentInfoID",
+        ["p02"] = "BillChargeTypeID",
+        ["p03"] = "paymentID",
+        ["p09"] = "AvailableAmount"
+    }
+},
 
         RequireSelection = true,
         MinSelection = 1,
-        MaxSelection = 1,
+        MaxSelection = 100,
 
         Guards = new TableActionGuards
         {
@@ -2206,11 +2261,17 @@ Edit2 = new TableAction
     OpenAccordionModal = true,
     AccordionId = "sf-refund-accordion-test",
 
-      RequireSelection = true,
-    MinSelection = 1,
-    MaxSelection = 1
-},
+    Meta = new Dictionary<string, object?>
+    {
+        ["batchEnabled"] = true,
+        ["batchAccordionEnabled"] = true,
+        ["batchMaxSelection"] = 100
+    },
 
+    RequireSelection = true,
+    MinSelection = 1,
+    MaxSelection = 100
+},
 // ==============================================
 // ربط الرصيد العام بمبنى
 // ==============================================
@@ -2243,19 +2304,43 @@ ModalMessageClass =
 OpenForm = generalBalanceLinkForm,
 
     Meta = new Dictionary<string, object?>
+{
+    ["batchEnabled"] = true,
+    ["batchSubmitEnabled"] = true,
+    ["batchSubmitMode"] = "nativeCrud",
+
+    ["batchIdField"] = "paymentID",
+    ["batchIdJsonKey"] = "paymentID",
+    ["batchAmountField"] = "AvailableAmount",
+    ["batchMaxSelection"] = 100,
+
+    ["batchSourceField"] = "p03",
+    ["batchTotalField"] = "p04",
+    ["batchAvailableField"] = "p10",
+    ["batchJsonField1"] = "p49",
+    ["batchJsonField2"] = "p50",
+
+    ["batchItemLabel"] = "السداد رقم",
+    ["batchTotalLabel"] = "إجمالي المبلغ المطلوب ربطه",
+
+    ["batchRequireSameFields"] = new List<string>
     {
-        ["formParamMap"] = new Dictionary<string, string>
-        {
-            ["p01"] = "residentInfoID",
-            ["p02"] = "BillChargeTypeID",
-            ["p03"] = "paymentID",
-            ["p10"] = "AvailableAmount"
-        }
+        "residentInfoID",
+        "BillChargeTypeID"
     },
+
+    ["formParamMap"] = new Dictionary<string, string>
+    {
+        ["p01"] = "residentInfoID",
+        ["p02"] = "BillChargeTypeID",
+        ["p03"] = "paymentID",
+        ["p10"] = "AvailableAmount"
+    }
+},
 
     RequireSelection = true,
     MinSelection = 1,
-    MaxSelection = 1,
+    MaxSelection = 100,
 
     Guards = new TableActionGuards
     {
@@ -2348,12 +2433,12 @@ OpenForm = generalBalanceLinkForm,
     }
     : new List<SmartAccordionAction>()
 )
-//.Concat(
-//    false && canCANCELGENERALBALANCEBUILDINGALLOCATION
-//    ? new List<SmartAccordionAction>
 .Concat(
-    canCANCELGENERALBALANCEBUILDINGALLOCATION
+    false && canCANCELGENERALBALANCEBUILDINGALLOCATION
     ? new List<SmartAccordionAction>
+//.Concat(
+//    canCANCELGENERALBALANCEBUILDINGALLOCATION
+//    ? new List<SmartAccordionAction>
     {
         new SmartAccordionAction
         {
@@ -2389,6 +2474,16 @@ OpenForm = generalBalanceLinkForm,
         PageName = "FinancialAuditForUser",
 
         ActionType = "GetGeneralRefundsByPayment",
+
+        AllowMultipleContexts = true,
+
+MultiContextAmountField = "RefundAmountText",
+
+MultiContextDetailFields = new List<string>
+{
+    "SelectedPaymentID",
+    "AllocatedAmountText"
+},
 
         TableIndex = 0,
 
@@ -2713,8 +2808,7 @@ OpenForm = generalBalanceLinkForm,
                         Label = "دفع المطالبات / اعادة مبالغ",
                         Icon = "/img/Saudi_Riyal_Symbol.svg",
                         Color = "success",
-                        
-                        //Placement = TableActionPlacement.ActionsMenu, 
+
                         IsEdit = true,
                         OpenModal = true,
                         ModalTitle = "دفع المطالبات / اعادة مبالغ",
@@ -2722,6 +2816,7 @@ OpenForm = generalBalanceLinkForm,
                         ModalMessageIcon = "fa-solid fa-circle-info",
                         ModalMessageClass = colorservice,
                         Show = true,
+
                         OpenForm = new FormConfig
                         {
                             FormId = "BuildingTypeEditForm",
@@ -2730,12 +2825,23 @@ OpenForm = generalBalanceLinkForm,
                             ActionUrl = "/crud/update",
                             SubmitText = "حفظ التعديلات",
                             CancelText = "إلغاء",
-                           // Fields = PayMoneyFields,
+
                             Buttons = new List<FormButtonConfig>
-                            {
-                               new FormButtonConfig { Text = "حفظ", Type = "submit", Color = "success" },
-                                new FormButtonConfig { Text = "انهاء", Type = "button", Color = "secondary", OnClickJs = "window.__sfTableActive?.closeModal();"  }
-                            }
+        {
+            new FormButtonConfig
+            {
+                Text = "حفظ",
+                Type = "submit",
+                Color = "success"
+            },
+            new FormButtonConfig
+            {
+                Text = "انهاء",
+                Type = "button",
+                Color = "secondary",
+                OnClickJs = "window.__sfTableActive?.closeModal();"
+            }
+        }
                         },
 
                         Meta = new Dictionary<string, object?>
@@ -2747,34 +2853,30 @@ OpenForm = generalBalanceLinkForm,
                             {
                                 ["0"] = PayMoneyFields,
                                 ["1"] = RefundMoneyFields
-                                //,
-                                //["2"] = ApproveExtendOrExitFields
                             },
 
                             ["dynamicFieldsDefault"] = PayMoneyFields
                         },
 
-
                         RequireSelection = true,
                         MinSelection = 1,
                         MaxSelection = 1,
+
                         Guards = new TableActionGuards
                         {
                             AppliesTo = "any",
+
                             DisableWhenAny = new List<TableActionRule>
-                                {
-
-                                      new TableActionRule
-                                    {
-                                        Field = "BillsStatusID",
-                                        Op = "eq",
-                                        Value = "2",
-                                        Message = "لايوجد مطالبات ولامدفوعات للمعالجة",
-                                        Priority = 3
-                                    },
-
-
-                                  }
+        {
+            new TableActionRule
+            {
+                Field = "BillsStatusID",
+                Op = "eq",
+                Value = "2",
+                Message = "لايوجد مطالبات ولامدفوعات للمعالجة",
+                Priority = 3
+            }
+        }
                         }
                     },
 

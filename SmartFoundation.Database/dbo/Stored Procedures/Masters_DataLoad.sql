@@ -1,4 +1,4 @@
-CREATE PROCEDURE [dbo].[Masters_DataLoad]
+﻿CREATE PROCEDURE [dbo].[Masters_DataLoad]
       @pageName_      NVARCHAR(400)
     , @idaraID        INT
     , @entrydata      INT
@@ -1000,6 +1000,30 @@ ELSE IF @pageName_ = 'buildingUtilityType'
 
         END
 
+		    -------------------------------------------------------------------
+    --                     PAGE: HousingSwapRequest
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapRequest'
+        BEGIN
+            EXEC [Housing].[HousingSwapRequestDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName;
+        END
+
+
+    -------------------------------------------------------------------
+    --                     PAGE: HousingSwapApproval
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapApproval'
+        BEGIN
+            EXEC [Housing].[HousingSwapApprovalDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName;
+        END
 
          -------------------------------------------------------------------
     --                     PAGE: WaitingListMoveList

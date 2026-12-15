@@ -1,4 +1,4 @@
-CREATE PROCEDURE [dbo].[Masters_CRUD]
+﻿CREATE PROCEDURE [dbo].[Masters_CRUD]
       @pageName_      NVARCHAR(400)
     , @ActionType     NVARCHAR(100)
     , @idaraID        INT
@@ -1679,7 +1679,121 @@ BEGIN
             GOTO Finish;
         end
 
+		        ----------------------------------------------------------------
+        -- HousingSwapRequest
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapRequest'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
 
+            DELETE FROM @Result;
+
+            IF @ActionType IN
+            (
+                N'INSERTHOUSINGSWAPREQUEST',
+                N'UPDATEHOUSINGSWAPREQUEST',
+                N'CANCELHOUSINGSWAPREQUEST',
+                N'SUBMITHOUSINGSWAPREQUEST'
+            )
+            BEGIN
+               INSERT INTO @Result(IsSuccessful, Message_)
+				EXEC [Housing].[HousingSwapRequestSP]
+				      @Action                  = @ActionType
+				    , @ActionID                = @parameter_01
+				    , @residentInfoID          = @parameter_02
+				    , @LastActionID            = @parameter_21
+				    , @HousingSwapTypeID       = @parameter_05
+				    , @RequestedBedrooms       = @parameter_08
+				    , @RequestedPreferences    = @parameter_09
+				    , @RequestReason           = @parameter_10
+				    , @Notes                   = @parameter_23
+				    , @RowVersionToken         = @parameter_24
+				    , @SecondRootActionID      = @parameter_25
+				    , @ConsentReference        = @parameter_26
+				    , @ConsentDate             = @parameter_27
+				    , @idaraID_FK              = @idaraID
+				    , @entryData               = @entrydata
+				    , @hostName                = @hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 
+                @ok = IsSuccessful,
+                @msg = Message_
+            FROM @Result;
+
+            GOTO Finish;
+        END
+
+
+        ----------------------------------------------------------------
+        -- HousingSwapApproval
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapApproval'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+
+            IF @ActionType IN
+            (
+                N'APPROVEHOUSINGSWAPREQUEST',
+                N'REJECTHOUSINGSWAPREQUEST'
+            )
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[HousingSwapApprovalSP]
+                    @Action                       = @ActionType
+                  , @ActionID                     = @parameter_01
+                  , @DecisionNumber               = @parameter_06
+                  , @DecisionDate                 = @parameter_07
+                  , @Notes                        = @parameter_23
+                  , @RowVersionToken              = @parameter_24
+                  , @idaraID_FK                   = @idaraID
+                  , @entryData                    = @entrydata
+                  , @hostName                     = @hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 
+                @ok = IsSuccessful,
+                @msg = Message_
+            FROM @Result;
+
+            GOTO Finish;
+        END
 
         ----------------------------------------------------------------
         -- WaitingListByResident
@@ -3266,6 +3380,15 @@ END;
 
             DELETE FROM @Result;
                              
+			DECLARE @FABatchJson NVARCHAR(MAX) =
+			    NULLIF(
+			        CONCAT(
+			            CONVERT(NVARCHAR(MAX), @parameter_49),
+			            @parameter_50
+			        ),
+			        N''
+			    );
+
 
 
                IF @ActionType = 'PAYMENTANDREFUNDFORUSER'
@@ -3333,6 +3456,7 @@ END;
                  , @PaymentNo           = @parameter_06
                  , @description         = @parameter_07
                  , @GeneralRequestKey   = @parameter_08
+				 , @GeneralRefundItemsJson = @FABatchJson
                  , @idaraID_FK          = @idaraID
                  , @entryData           = @entrydata
                  , @hostName            = @hostName;
@@ -3344,6 +3468,7 @@ END;
     EXEC Housing.FinancialAuditForUserSP
          @Action = @ActionType,
          @ActionID = @parameter_22,
+		 @GeneralCancelRefundIdsJson = @FABatchJson,
          @Amount = N'0',
          @description = @parameter_07,
          @idaraID_FK = @idaraID,
@@ -3364,6 +3489,7 @@ END
         , @PaymentNo           = @parameter_06
         , @description         = @parameter_07
         , @GeneralRequestKey   = @parameter_08
+		, @GeneralLinkItemsJson = @FABatchJson
         , @buildingDetailsID   = @parameter_09
         , @idaraID_FK          = @idaraID
         , @entryData           = @entrydata

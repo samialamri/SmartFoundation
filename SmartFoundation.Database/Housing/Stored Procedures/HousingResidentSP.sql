@@ -1,4 +1,4 @@
-
+﻿
 CREATE   PROCEDURE [Housing].[HousingResidentSP] 
 (
       @Action                               NVARCHAR(200)
@@ -57,6 +57,9 @@ BEGIN
     where m.buildingDetailsID_FK = @buildingDetailsID 
     and m.meterForBuildingActive = 1 
     and (m.meterForBuildingEndDate is null or cast(m.meterForBuildingEndDate as date) > cast(GETDATE() as date)))
+
+	declare @date3 datetime
+	set @date3 =(select top(1) a.buildingActionExtraDate3 from Housing.BuildingAction a where a.residentInfoID_FK = @residentInfoID and a.buildingActionTypeID_FK = 45 order by a.buildingActionID desc)
 
     BEGIN TRY
         -- Transaction-safe
@@ -368,8 +371,8 @@ DECLARE @SqlOccupentDate DATE = CAST(GETDATE() AS DATE);
 
 SET @OccupentDateValue = @SqlOccupentDate;
 
-SET @OccupentDate =
-    CONVERT(NVARCHAR(10), @SqlOccupentDate, 23);
+--SET @OccupentDate =
+--    CONVERT(NVARCHAR(10), @SqlOccupentDate, 23);
 
 ------------------------------------------------------------
 -- الشرط الأول:

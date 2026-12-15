@@ -1,7 +1,7 @@
-﻿CREATE   PROCEDURE [MoveData].[usp_ValidateMigration]
+﻿CREATE PROCEDURE [MoveData].[usp_ValidateMigration]
     @IdaraId bigint = 1,
     @CutoverDate date = NULL,
-    @WaterMonthlyAmount decimal(18,2) = 8.25
+    @WaterMonthlyAmount decimal(18,2) = 8.25, @FailOnMismatch bit = 0
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -31,6 +31,34 @@ BEGIN
        Preserve all 17 columns.
        =============================================== */
 
+    DECLARE @ValidationCutoverDate date = COALESCE
+    (
+        @CutoverDate,
+        (
+            SELECT TOP (1) logRow.CutoverDate
+            FROM MoveData.MigrationExecutionLog logRow
+            WHERE logRow.IdaraId = @IdaraId
+              AND logRow.RollbackAfterTest = 0
+              AND logRow.ExecutionStatus = 'Succeeded'
+              AND logRow.ProcedureName = N'MoveData.usp_MigrateHistoricalRentAndWaterBills'
+              AND logRow.CutoverDate IS NOT NULL
+              AND NOT EXISTS
+              (
+                  SELECT 1
+                  FROM MoveData.MigrationExecutionLog failedRow
+                  WHERE failedRow.MigrationRunID = logRow.MigrationRunID
+                    AND failedRow.ExecutionStatus <> 'Succeeded'
+              )
+            ORDER BY logRow.CompletedAt DESC
+        )
+    );
+
+    IF @ValidationCutoverDate IS NULL
+        THROW 57991, N'CutoverDate مطلوب لتحديد نطاق فواتير الترحيل، ولم يُعثر على تشغيل ترحيل ناجح مسجل.', 1;
+
+    
+    DECLARE @POBMonthStart date=DATEFROMPARTS(YEAR(@ValidationCutoverDate),MONTH(@ValidationCutoverDate),1);
+    DECLARE @POBNextMonth date=DATEADD(month,1,@POBMonthStart);
     DECLARE @BSpSourceCount BIGINT;
     DECLARE @BSpTargetCount BIGINT;
     DECLARE @BSpSourceBuildings BIGINT;
@@ -143,7 +171,16 @@ BEGIN
             CONVERT(varbinary(max),
                     s.BuildingSpaceName),
 
-            s.BuildingSpaceStartDate,
+            CASE WHEN s.BuildingSpaceActive=1 AND EXISTS
+            (SELECT 1 FROM Housing.BuildingDetails mb
+             WHERE mb.buildingDetailsID=s.BuildingDetailsID_FK AND mb.IdaraId_FK=@IdaraId
+               AND mb.buildingDetailsActive=1 AND mb.buildingUtilityTypeID_FK IN (1,13,15)
+               AND mb.buildingDetailsStartDate<@POBNextMonth
+               AND (mb.buildingDetailsEndDate IS NULL OR mb.buildingDetailsEndDate>@POBMonthStart)
+               AND s.BuildingSpaceStartDate>CONVERT(date,CASE WHEN mb.buildingDetailsStartDate>@POBMonthStart THEN mb.buildingDetailsStartDate ELSE @POBMonthStart END))
+            THEN (SELECT CONVERT(date,CASE WHEN mb.buildingDetailsStartDate>@POBMonthStart THEN mb.buildingDetailsStartDate ELSE @POBMonthStart END)
+                  FROM Housing.BuildingDetails mb WHERE mb.buildingDetailsID=s.BuildingDetailsID_FK)
+            ELSE s.BuildingSpaceStartDate END,
             s.BuildingSpaceEndDate,
             s.BuildingSpaceActive,
 
@@ -335,7 +372,7 @@ BEGIN
         (
             N'BuildingSpace full column parity',
             @BSpDifferent,
-            N'Exact comparison of all 17 columns, including NULL values and binary text comparison.'
+            N'Exact parity of 16 original columns and independently derived effective start date; binary text and NULL comparison retained.'
         ),
 
         (
@@ -352,7 +389,48 @@ BEGIN
 
     ) x(CheckName, ActualValue, Notes);
 
-    /* End BuildingSpace validation */
+    
+    /* FIX_PREPARE_OPERATIONAL_BILLING_V1: independently count all required services. */
+    DECLARE @POBMissing bigint=0,@POBDuplicate bigint=0,@POBIncomplete bigint=0,@POBNoSpace bigint=0;
+    SELECT b.buildingDetailsID,
+           CASE WHEN b.buildingDetailsStartDate>@POBMonthStart THEN b.buildingDetailsStartDate ELSE @POBMonthStart END AS RequiredStart,
+           CASE WHEN b.buildingDetailsEndDate<@POBNextMonth THEN b.buildingDetailsEndDate ELSE @POBNextMonth END AS RequiredEnd
+    INTO #ValidationPOBBuildings
+    FROM Housing.BuildingDetails b
+    WHERE b.IdaraId_FK=@IdaraId AND b.buildingDetailsActive=1 AND b.buildingUtilityTypeID_FK IN (1,13,15)
+      AND b.buildingDetailsStartDate<@POBNextMonth
+      AND (b.buildingDetailsEndDate IS NULL OR b.buildingDetailsEndDate>@POBMonthStart);
+    ;WITH Coverage AS
+    (
+        SELECT b.buildingDetailsID, st.ServiceTypeID,
+               COUNT_BIG(m.BuildingDetailsMeterServicesID) AS ActiveLinks,
+               SUM(CONVERT(bigint,CASE WHEN m.BuildingDetailsMeterServicesStartDate<=b.RequiredStart
+                   AND (m.BuildingDetailsMeterServicesEndDate IS NULL OR m.BuildingDetailsMeterServicesEndDate>=b.RequiredEnd)
+                   THEN 1 ELSE 0 END)) AS FullCoverage
+        FROM #ValidationPOBBuildings b CROSS JOIN (VALUES(1),(2)) st(ServiceTypeID)
+        LEFT JOIN Housing.BuildingDetailsMeterServices m
+          ON m.BuildingDetailsID_FK=b.buildingDetailsID AND m.IdaraId_FK=@IdaraId
+         AND m.MeterServicesTypeID_FK=st.ServiceTypeID AND m.BuildingDetailsMeterServicesActive=1
+        GROUP BY b.buildingDetailsID,st.ServiceTypeID
+    )
+    SELECT @POBMissing=COUNT_BIG(CASE WHEN ActiveLinks=0 THEN 1 END),
+           @POBDuplicate=COUNT_BIG(CASE WHEN ActiveLinks>1 THEN 1 END),
+           @POBIncomplete=COUNT_BIG(CASE WHEN ActiveLinks=1 AND FullCoverage<>1 THEN 1 END)
+    FROM Coverage;
+    SELECT @POBNoSpace=COUNT_BIG(*) FROM #ValidationPOBBuildings b
+    WHERE NOT EXISTS(SELECT 1 FROM Housing.BuildingSpace s WHERE s.BuildingDetailsID_FK=b.buildingDetailsID
+          AND s.BuildingSpaceActive=1 AND s.BuildingSpaceStartDate<=CONVERT(date,b.RequiredStart)
+          AND (s.BuildingSpaceEndDate IS NULL OR s.BuildingSpaceEndDate>=CONVERT(date,b.RequiredStart)));
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Operational billing preparation',v.CheckName,0,v.BadCount,v.BadCount,
+           CASE WHEN v.BadCount=0 THEN 'PASS' ELSE 'FAIL' END,v.Notes
+    FROM (VALUES
+        (N'Missing required electricity/water links',@POBMissing,N'One active service link per eligible residential building and service.'),
+        (N'Duplicate active electricity/water links',@POBDuplicate,N'All active links counted; duplicate links must not be silently resolved.'),
+        (N'Incomplete operational service period coverage',@POBIncomplete,N'Active service links must cover the building effective interval in the cutover month.'),
+        (N'Eligible residential buildings without effective spaces',@POBNoSpace,N'At least one active space at the start of the effective building interval.')
+    ) v(CheckName,BadCount,Notes);
+/* End BuildingSpace validation */
 
 DECLARE @RentChargeStartDate date = CONVERT(date, '20171001', 112);
     DECLARE @WaterChargeStartDate date = CONVERT(date, '20240101', 112);
@@ -384,31 +462,6 @@ DECLARE @RentChargeStartDate date = CONVERT(date, '20171001', 112);
     /* Distinguish historical monthly charges from operational invoices issued
        after cutover. NULL retains the existing interface and resolves from a
        successful non-rollback historical rent/water migration run. */
-    DECLARE @ValidationCutoverDate date = COALESCE
-    (
-        @CutoverDate,
-        (
-            SELECT TOP (1) logRow.CutoverDate
-            FROM MoveData.MigrationExecutionLog logRow
-            WHERE logRow.IdaraId = @IdaraId
-              AND logRow.RollbackAfterTest = 0
-              AND logRow.ExecutionStatus = 'Succeeded'
-              AND logRow.ProcedureName = N'MoveData.usp_MigrateHistoricalRentAndWaterBills'
-              AND logRow.CutoverDate IS NOT NULL
-              AND NOT EXISTS
-              (
-                  SELECT 1
-                  FROM MoveData.MigrationExecutionLog failedRow
-                  WHERE failedRow.MigrationRunID = logRow.MigrationRunID
-                    AND failedRow.ExecutionStatus <> 'Succeeded'
-              )
-            ORDER BY logRow.CompletedAt DESC
-        )
-    );
-
-    IF @ValidationCutoverDate IS NULL
-        THROW 57991, N'CutoverDate مطلوب لتحديد نطاق فواتير الترحيل، ولم يُعثر على تشغيل ترحيل ناجح مسجل.', 1;
-
     DECLARE @HistoricalBillMonthEnd date =
         EOMONTH(DATEADD(month, -1, @ValidationCutoverDate));
 
@@ -1505,43 +1558,172 @@ WHERE (owner.ResidentInfoID IS NULL
       AND NOT EXISTS (SELECT 1 FROM Housing.BuildingAction t
                       WHERE t.buildingActionID=k.buildingActionID);
 
-    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
-    SELECT N'Allocation migration',N'Two No_house allocations become action 42',s.c,t.c,t.c-s.c,
-           CASE WHEN s.c=t.c THEN 'PASS' ELSE 'FAIL' END,
-           N'Only active migrated waiting roots with at least two retained No_house offers require generated action 42.'
-    FROM
+    /* Validate the new retained-offer reconstruction, without counting action 18 again.
+       Use retained target assignment parent links (including equivalent-parent repairs).
+       Expected sequences below are restricted to unambiguous active main-list roots
+       without a separate operational/housing branch. Other roots remain under their
+       independent housing/exit checks and require review where not resolved. */
+    ;WITH OwnerCandidates AS
     (
-        SELECT COUNT_BIG(*) c
-        FROM
+        SELECT a.buildingActionID AS OwnerID,r.buildingActionID AS RootID,
+               a.generalNo_FK AS GeneralNo,a.residentInfoID_FK AS ResidentInfoID,
+               COUNT_BIG(*) OVER(PARTITION BY r.buildingActionID) AS OwnerCount
+        FROM Housing.BuildingAction a
+        JOIN Housing.BuildingAction r ON r.buildingActionID=a.buildingActionParentID
+        JOIN Housing.ResidentInfo ri ON ri.residentInfoID=a.residentInfoID_FK AND ri.residentInfoActive=1
+        WHERE a.buildingActionTypeID_FK=27 AND a.buildingActionActive=1
+          AND r.buildingActionTypeID_FK=1 AND r.buildingActionActive=1
+          AND r.buildingActionParentID IS NULL AND r.buildingActionExtraType1 IN (1,2,3,4)
+          AND a.IdaraId_FK=@IdaraId AND r.IdaraId_FK=@IdaraId
+          AND a.generalNo_FK=r.generalNo_FK AND a.residentInfoID_FK=r.residentInfoID_FK
+          AND EXISTS (SELECT 1 FROM KFMC.Housing.BuildingAction sa
+                      JOIN KFMC.Housing.BuildingAction sr ON sr.buildingActionID=sa.buildingActionParentID
+                      WHERE sa.buildingActionID=a.buildingActionID AND sa.buildingActionTypeID_FK=27
+                        AND sa.buildingActionActive=1 AND sr.buildingActionTypeID_FK=1
+                        AND sr.buildingActionActive=1 AND sr.buildingActionID=r.buildingActionID
+                        AND COALESCE(sa.buildingActionExtraType1,sr.buildingActionExtraType1)=r.buildingActionExtraType1)
+    )
+    SELECT o.OwnerID,o.RootID,o.GeneralNo,o.ResidentInfoID,o.OwnerCount
+    INTO #VNHOwners
+    FROM OwnerCandidates o
+    WHERE EXISTS (SELECT 1 FROM Housing.BuildingAssign b
+                  WHERE b.BuildingActionID_FK=o.OwnerID AND b.GeneralNo=o.GeneralNo
+                    AND b.BuildingAssignTypeID_FK=1
+                    AND UPPER(LTRIM(RTRIM(ISNULL(b.BuildingNo,N''))))=N'NO_HOUSE');
+
+    CREATE UNIQUE CLUSTERED INDEX IX_VNHOwners ON #VNHOwners(OwnerID);
+
+    ;WITH Roots AS (SELECT DISTINCT RootID FROM #VNHOwners),
+    Tree AS
+    (
+        SELECT r.RootID,a.buildingActionID,a.buildingActionTypeID_FK,a.buildingActionExtraText5
+        FROM Roots r JOIN Housing.BuildingAction a ON a.buildingActionID=r.RootID
+        UNION ALL
+        SELECT p.RootID,c.buildingActionID,c.buildingActionTypeID_FK,c.buildingActionExtraText5
+        FROM Tree p JOIN Housing.BuildingAction c ON c.buildingActionParentID=p.buildingActionID
+        WHERE c.buildingActionActive=1
+    )
+    SELECT DISTINCT RootID INTO #VNHProtectedRoots
+    FROM Tree
+    WHERE buildingActionID<>RootID
+      AND (buildingActionTypeID_FK IS NULL OR buildingActionTypeID_FK NOT IN (18,27))
+      AND ISNULL(buildingActionExtraText5,N'')<>N'MIGRATION_GENERATED'
+    OPTION (MAXRECURSION 32767);
+
+    ;WITH Offers AS
+    (
+        SELECT o.OwnerID,o.RootID,o.GeneralNo,o.ResidentInfoID,
+               b.BuildingAssignID AS OfferID,b.BuildingNo,b.entryDate,
+               rr.ResponseID,rr.ResponseStatus,
+               CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(b.BuildingNo,N''))))=N'NO_HOUSE' THEN 1 ELSE 0 END AS IsNoHouse,
+               CASE WHEN UPPER(LTRIM(RTRIM(ISNULL(b.BuildingNo,N''))))=N'NO_HOUSE' THEN 1
+                    WHEN bd.MatchCount=1 THEN 1 ELSE 0 END AS HasValidBuilding
+        FROM #VNHOwners o
+        JOIN Housing.BuildingAssign b ON b.BuildingActionID_FK=o.OwnerID
+          AND b.GeneralNo=o.GeneralNo AND b.BuildingAssignTypeID_FK=1
+        JOIN KFMC.Housing.BuildingAssign sb ON sb.BuildingAssignID=b.BuildingAssignID
+          AND sb.GeneralNo=b.GeneralNo AND sb.BuildingActionID_FK=o.OwnerID
+        OUTER APPLY
         (
-            SELECT action27.buildingActionID
-            FROM KFMC.Housing.BuildingAction action27
-            JOIN KFMC.Housing.BuildingAction waitingRoot
-              ON waitingRoot.buildingActionID=action27.buildingActionParentID
-             AND waitingRoot.buildingActionTypeID_FK=1
-            JOIN Housing.BuildingAction migratedRoot
-              ON migratedRoot.buildingActionID=waitingRoot.buildingActionID
-             AND migratedRoot.buildingActionTypeID_FK=1
-             AND migratedRoot.buildingActionActive=1
-            JOIN Housing.BuildingAction migrated27
-              ON migrated27.buildingActionID=action27.buildingActionID
-             AND migrated27.buildingActionTypeID_FK=27
-            JOIN #ValidationValidAssign virtualOffer
-              ON virtualOffer.BuildingActionID_FK=action27.buildingActionID
-             AND virtualOffer.BuildingAssignTypeID_FK=1
-             AND UPPER(LTRIM(RTRIM(ISNULL(virtualOffer.BuildingNo,N''))))=N'NO_HOUSE'
-            WHERE action27.buildingActionTypeID_FK=27
-            GROUP BY action27.buildingActionID
-            HAVING COUNT_BIG(*)>=2
-        ) expectedCancellation
-    ) s
-    CROSS JOIN
+            SELECT TOP (1) c.BuildingAssignID AS ResponseID,c.BuildingAssignStatusID_FK AS ResponseStatus
+            FROM Housing.BuildingAssign c
+            JOIN KFMC.Housing.BuildingAssign sc ON sc.BuildingAssignID=c.BuildingAssignID
+              AND sc.GeneralNo=c.GeneralNo AND sc.BuildingActionID_FK=o.OwnerID
+            WHERE c.ParentBuildingAssignID=b.BuildingAssignID AND c.BuildingAssignTypeID_FK=2
+              AND c.GeneralNo=b.GeneralNo AND c.BuildingActionID_FK=b.BuildingActionID_FK
+            ORDER BY sc.entryDate DESC,c.BuildingAssignID DESC
+        ) rr
+        OUTER APPLY
+        (
+            SELECT COUNT_BIG(*) AS MatchCount
+            FROM KFMC.Housing.BuildingDetails s
+            JOIN Housing.BuildingDetails t ON t.buildingDetailsID=s.buildingDetailsID
+            WHERE LTRIM(RTRIM(s.buildingDetailsNo))=LTRIM(RTRIM(b.BuildingNo))
+        ) bd
+        WHERE o.OwnerCount=1
+          AND NOT EXISTS (SELECT 1 FROM #VNHProtectedRoots p WHERE p.RootID=o.RootID)
+    ), Ranked AS
     (
-        SELECT COUNT_BIG(*) c
-        FROM Housing.BuildingAction
-        WHERE buildingActionTypeID_FK=42
-          AND buildingActionExtraText4 LIKE N'MoveData:NoHouse2:%'
-    ) t;
+        SELECT *,ROW_NUMBER() OVER(PARTITION BY OwnerID ORDER BY OfferID) AS AttemptNo,
+               LAG(ResponseID) OVER(PARTITION BY OwnerID ORDER BY OfferID) AS PriorResponseID,
+               LAG(CASE WHEN ResponseStatus IN (5,6) AND HasValidBuilding=1 THEN 1 ELSE 0 END)
+                 OVER(PARTITION BY OwnerID ORDER BY OfferID) AS PriorWasRejected
+        FROM Offers
+    )
+    SELECT * INTO #VNHExpected
+    FROM Ranked
+    WHERE ResponseStatus IN (5,6) AND HasValidBuilding=1
+      AND (AttemptNo=1 OR (AttemptNo=2 AND PriorWasRejected=1));
+
+    /* Each expected rejected offer has one generated offer, one generated outcome,
+       the correct parent chain and the original resident. Unknown buildings are NULL. */
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Retained rejected offers with No_house history reconstructed',
+           COUNT_BIG(*),COALESCE(SUM(CONVERT(bigint,ok.IsMatch)),0),
+           COALESCE(SUM(CONVERT(bigint,ok.IsMatch)),0)-COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=COALESCE(SUM(CONVERT(bigint,ok.IsMatch)),0) THEN 'PASS' ELSE 'FAIL' END,
+           N'First rejected attempt 38->39; second rejected attempt 40->42. Checks exact markers, parent links, resident and NULL unknown building. Scope: unambiguous active main-list chains.'
+    FROM #VNHExpected e
+    OUTER APPLY
+    (
+        SELECT COUNT_BIG(*) AS Matches
+        FROM Housing.BuildingAction a
+        JOIN Housing.BuildingAction r ON r.buildingActionParentID=a.buildingActionID
+          AND r.buildingActionExtraText4=CONCAT(N'MoveData:Reject:',e.ResponseID,N':',CASE WHEN e.AttemptNo=1 THEN 39 ELSE 42 END)
+        WHERE a.buildingActionExtraText4=CONCAT(N'MoveData:Assign:',e.OfferID,N':',CASE WHEN e.AttemptNo=1 THEN 38 ELSE 40 END)
+          AND a.buildingActionTypeID_FK=CASE WHEN e.AttemptNo=1 THEN 38 ELSE 40 END
+          AND r.buildingActionTypeID_FK=CASE WHEN e.AttemptNo=1 THEN 39 ELSE 42 END
+          AND a.buildingActionActive=1 AND r.buildingActionActive=1
+          AND a.IdaraId_FK=@IdaraId AND r.IdaraId_FK=@IdaraId
+          AND a.generalNo_FK=e.GeneralNo AND r.generalNo_FK=e.GeneralNo
+          AND a.residentInfoID_FK=e.ResidentInfoID AND r.residentInfoID_FK=e.ResidentInfoID
+          AND a.buildingActionExtraText5=N'MIGRATION_GENERATED' AND r.buildingActionExtraText5=N'MIGRATION_GENERATED'
+          AND ((e.AttemptNo=1 AND a.buildingActionParentID=e.OwnerID)
+               OR (e.AttemptNo=2 AND EXISTS
+                   (SELECT 1 FROM Housing.BuildingAction p
+                    WHERE p.buildingActionID=a.buildingActionParentID AND p.buildingActionTypeID_FK=39
+                      AND p.buildingActionExtraText4=CONCAT(N'MoveData:Reject:',e.PriorResponseID,N':39'))))
+          AND (e.IsNoHouse=0 OR (a.buildingDetailsID_FK IS NULL AND a.buildingDetailsNo IS NULL
+                                AND r.buildingDetailsID_FK IS NULL AND r.buildingDetailsNo IS NULL))
+    ) m
+    CROSS APPLY (SELECT CASE WHEN m.Matches=1 THEN 1 ELSE 0 END AS IsMatch) ok;
+
+    /* Check provenance of every generated rejection, not just expected counts. */
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Generated rejections without valid retained offer and response',0,COUNT_BIG(*),COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
+           N'Every generated 39/42 must reference a retained type-2 response with status 5/6 and its retained type-1 offer.'
+    FROM Housing.BuildingAction r
+    WHERE r.IdaraId_FK=@IdaraId AND r.buildingActionExtraText4 LIKE N'MoveData:Reject:%'
+      AND NOT EXISTS
+      (
+          SELECT 1 FROM Housing.BuildingAssign c
+          JOIN Housing.BuildingAssign b ON b.BuildingAssignID=c.ParentBuildingAssignID
+          JOIN Housing.BuildingAction a ON a.buildingActionID=r.buildingActionParentID
+          WHERE c.BuildingAssignTypeID_FK=2 AND c.BuildingAssignStatusID_FK IN (5,6)
+            AND b.BuildingAssignTypeID_FK=1 AND b.GeneralNo=c.GeneralNo
+            AND b.BuildingActionID_FK=c.BuildingActionID_FK AND c.GeneralNo=r.generalNo_FK
+            AND a.generalNo_FK=r.generalNo_FK AND a.residentInfoID_FK=r.residentInfoID_FK
+            AND a.IdaraId_FK=r.IdaraId_FK AND a.buildingActionActive=1
+            AND r.buildingActionTypeID_FK IN (39,42)
+            AND a.buildingActionTypeID_FK=CASE WHEN r.buildingActionTypeID_FK=39 THEN 38 ELSE 40 END
+            AND r.buildingActionExtraText4=CONCAT(N'MoveData:Reject:',c.BuildingAssignID,N':',r.buildingActionTypeID_FK)
+            AND a.buildingActionExtraText4=CONCAT(N'MoveData:Assign:',b.BuildingAssignID,N':',a.buildingActionTypeID_FK)
+            AND (UPPER(LTRIM(RTRIM(ISNULL(b.BuildingNo,N''))))<>N'NO_HOUSE'
+                 OR (a.buildingDetailsID_FK IS NULL AND a.buildingDetailsNo IS NULL
+                     AND r.buildingDetailsID_FK IS NULL AND r.buildingDetailsNo IS NULL))
+      );
+
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Obsolete direct No_house cancellation markers',0,COUNT_BIG(*),COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
+           N'Old direct NoHouse2 cancellation is not valid under the reconstructed sequence policy.'
+    FROM Housing.BuildingAction
+    WHERE IdaraId_FK=@IdaraId AND buildingActionExtraText4 LIKE N'MoveData:NoHouse2:%';
+
+    DROP TABLE #VNHExpected;
+    DROP TABLE #VNHProtectedRoots;
+    DROP TABLE #VNHOwners;
 
     INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
     SELECT N'Allocation migration',N'No operational No_house building',0,COUNT_BIG(*),COUNT_BIG(*),
@@ -2096,22 +2278,35 @@ WHERE sourceBill.meterReadID IS NOT NULL
 
     /* Action 27 is an allocation stage, never a workflow root. General numbers
        0 and 1 are retained cancellation/audit rows and are intentionally ignored. */
-    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
-    SELECT N'Business rules',N'Meaningful action 27 without parent action 1 or 7',
-           0,COUNT_BIG(*),COUNT_BIG(*),
-           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
-N'Action 27 requires an existing waiting root of type 1 or 7. Historical inactive roots are valid; operational eligibility is validated separately.'    FROM Housing.BuildingAction action27
-    WHERE action27.buildingActionTypeID_FK=27
-      AND action27.buildingActionActive=1
-      AND ISNULL(action27.generalNo_FK,0) NOT IN (0,1,18)
-      AND NOT EXISTS
-(
-    SELECT 1
-    FROM Housing.BuildingAction rootAction
-    WHERE rootAction.buildingActionID = action27.buildingActionParentID
-      AND rootAction.buildingActionTypeID_FK IN (1,7)
-      AND rootAction.buildingActionParentID IS NULL
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)  
+    SELECT N'Business rules',N'Meaningful action 27 without valid waiting or administrative exclusion parent',  
+           0,COUNT_BIG(*),COUNT_BIG(*),  
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,  
+N'Action 27 requires a waiting root 1/7 or a valid 38 -> 44 -> 27 administrative exclusion with identical owner and scope.'    FROM Housing.BuildingAction action27  
+    WHERE action27.buildingActionTypeID_FK=27  
+      AND action27.buildingActionActive=1  
+      AND ISNULL(action27.generalNo_FK,0) NOT IN (0,1,18)  
+      AND NOT EXISTS  
+(  
+    SELECT 1  
+    FROM Housing.BuildingAction rootAction  
+    WHERE rootAction.buildingActionID = action27.buildingActionParentID  
+      AND rootAction.buildingActionTypeID_FK IN (1,7)  
+      AND rootAction.buildingActionParentID IS NULL  
 )
+      AND NOT EXISTS
+      (
+          SELECT 1 FROM Housing.BuildingAction x
+          JOIN Housing.BuildingAction a ON a.buildingActionID=x.buildingActionParentID
+          WHERE x.buildingActionID=action27.buildingActionParentID
+            AND x.buildingActionTypeID_FK=44 AND a.buildingActionTypeID_FK=38
+            AND x.buildingActionActive=1 AND a.buildingActionActive=1
+            AND x.residentInfoID_FK=action27.residentInfoID_FK
+            AND a.residentInfoID_FK=action27.residentInfoID_FK
+            AND x.generalNo_FK=action27.generalNo_FK AND a.generalNo_FK=action27.generalNo_FK
+            AND x.IdaraId_FK=action27.IdaraId_FK AND a.IdaraId_FK=action27.IdaraId_FK
+            AND action27.buildingDetailsID_FK IS NULL AND action27.AssignPeriodID_FK IS NULL
+      );
 
     INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
     SELECT N'Business rules',N'Duplicate waiting-list traversal for same final action',
@@ -2128,15 +2323,93 @@ N'Action 27 requires an existing waiting root of type 1 or 7. Historical inactiv
         HAVING COUNT_BIG(*)>1
     ) duplicateTraversal;
 
+    /* STAGE7_CONTINUATION_VALIDATION: preserve original migration checks. */
+    SELECT w.ActionID,w.LastActionID,w.LastActionTypeID,w.AssignPeriodID,
+           w.residentInfoID,w.buildingDetailsID,w.WaitingClassID
+    INTO #S7Waiting
+    FROM Housing.V_WaitingList w WHERE w.IdaraId=@IdaraId;
+
+    SELECT b.buildingDetailsID,b.LastActionID,b.LastActionTypeID
+    INTO #S7Building
+    FROM Housing.V_GetGeneralListForBuilding b WHERE b.BuildingIdaraID=@IdaraId;
+
+    /* Historical records retain 0; only confirmed carried-forward offers use 1. */
     INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
-    SELECT N'Allocation migration',N'Pending legacy allocations hidden from AssignStatusDL',
-           0,COUNT_BIG(*),COUNT_BIG(*),
+    SELECT N'Allocation migration',N'Invalid migrated allocation confirmation state',0,COUNT_BIG(*),COUNT_BIG(*),
            CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
-           N'Migration-generated pending actions 38/40 belong to closed historical periods and must have InAssignPeriod = 0.'
-    FROM Housing.BuildingAction pendingAllocation
-    WHERE pendingAllocation.buildingActionTypeID_FK IN (38,40)
-      AND pendingAllocation.buildingActionExtraText4 LIKE N'MoveData:Assign:%'
-      AND ISNULL(pendingAllocation.InAssignPeriod,-1)<>0;
+           N'Historical offers use 0; operational continuation offers use 1 and retain migration provenance.'
+    FROM Housing.BuildingAction a
+    LEFT JOIN Housing.AssignPeriod p ON p.AssignPeriodID=a.AssignPeriodID_FK
+    WHERE a.IdaraId_FK=@IdaraId AND a.buildingActionTypeID_FK IN (38,40)
+      AND a.buildingActionExtraText4 LIKE N'MoveData:Assign:%'
+      AND (p.AssignPeriodID IS NULL OR p.IdaraId_FK<>@IdaraId OR
+           CASE WHEN p.AssignPeriodDescrption LIKE N'استكمال تخصيصات مرحلة - محضر %' THEN 1
+                WHEN p.AssignPeriodDescrption LIKE N'Legacy allocation migration - WaitingClass %' THEN 0
+                ELSE -2 END <> ISNULL(a.InAssignPeriod,-1));
+
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Current migrated offers without operational protection',0,COUNT_BIG(*),COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
+           N'Every current migrated 38/40 must be visible in building status and have a unique pending operational allocation in an open response period.'
+    FROM #S7Waiting w
+    JOIN Housing.BuildingAction a ON a.buildingActionID=w.LastActionID
+    WHERE w.LastActionTypeID IN (38,40) AND a.buildingActionExtraText5=N'MIGRATION_GENERATED'
+      AND (w.buildingDetailsID IS NULL OR NOT EXISTS
+           (SELECT 1 FROM #S7Building b WHERE b.buildingDetailsID=w.buildingDetailsID
+                  AND b.LastActionID=w.LastActionID AND b.LastActionTypeID=w.LastActionTypeID)
+           OR 1<>(SELECT COUNT_BIG(*) FROM Housing.AssignPeriodAllocation al
+                  JOIN Housing.AssignPeriodMember m ON m.AssignPeriodMemberID=al.AssignPeriodMemberID_FK
+                  JOIN Housing.AssignPeriod p ON p.AssignPeriodID=m.AssignPeriodID_FK
+                  WHERE al.AllocationActionID_FK=w.LastActionID AND al.OutcomeActionID_FK IS NULL
+                    AND al.AllocationTypeID=w.LastActionTypeID AND m.DataOrigin=N'OPERATIONAL'
+                    AND m.WaitingRootActionID_FK=w.ActionID AND m.ResidentInfoID_FK=w.residentInfoID
+                    AND p.AssignPeriodID=w.AssignPeriodID AND p.IdaraId_FK=@IdaraId
+                    AND p.WaitingClassID_FK=w.WaitingClassID
+                    AND p.AssignPeriodDescrption LIKE N'استكمال تخصيصات مرحلة - محضر %'
+                    AND p.AssignPeriodActive=1 AND p.AssignPeriodClose=0 AND p.AssignPeriodEnddate IS NOT NULL
+                    AND p.AssignPeriodFinalEND=1 AND p.AssignPeriodFinalEnddate IS NULL));
+
+    /* Validate the maintenance evidence independently against retained source action IDs. */
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Invalid migrated maintenance exclusions',0,COUNT_BIG(*),COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
+           N'44 must preserve a real offer and be followed by 27/39 without a building; later source maintenance must remain the current house status.'
+    FROM Housing.BuildingAction x
+    LEFT JOIN Housing.BuildingAction a ON a.buildingActionID=x.buildingActionParentID
+    WHERE x.IdaraId_FK=@IdaraId AND x.buildingActionExtraText4 LIKE N'MoveData:MaintenanceExclude:%'
+      AND (NOT EXISTS
+           (SELECT 1 FROM Housing.BuildingAssign f
+            WHERE x.buildingActionExtraText4=CONCAT(N'MoveData:MaintenanceExclude:',f.BuildingAssignID)
+              AND a.buildingActionExtraText4=CONCAT(N'MoveData:Assign:',f.BuildingAssignID,N':',a.buildingActionTypeID_FK)
+              AND f.GeneralNo=a.generalNo_FK AND f.BuildingAssignTypeID_FK=1 AND f.BuildingAssignStatusID_FK=1
+              AND f.MeterReadValue IS NULL AND LTRIM(RTRIM(f.BuildingNo))=LTRIM(RTRIM(a.buildingDetailsNo)))
+           OR NOT EXISTS
+           (SELECT 1 FROM Housing.BuildingAction r
+            JOIN #S7Waiting w ON w.LastActionID=r.buildingActionID
+            JOIN #S7Building b ON b.buildingDetailsID=a.buildingDetailsID_FK
+            JOIN KFMC.Housing.BuildingAction k ON k.buildingActionID=b.LastActionID
+            WHERE r.buildingActionParentID=x.buildingActionID
+              AND r.buildingActionExtraText4=REPLACE(x.buildingActionExtraText4,N'MaintenanceExclude:',N'MaintenanceReturn:')
+              AND x.buildingActionTypeID_FK=44 AND a.buildingActionTypeID_FK IN (38,40)
+              AND r.buildingActionTypeID_FK=CASE a.buildingActionTypeID_FK WHEN 38 THEN 27 ELSE 39 END
+              AND x.buildingActionActive=1 AND a.buildingActionActive=1 AND r.buildingActionActive=1
+              AND x.residentInfoID_FK=a.residentInfoID_FK AND r.residentInfoID_FK=a.residentInfoID_FK
+              AND x.generalNo_FK=a.generalNo_FK AND r.generalNo_FK=a.generalNo_FK
+              AND x.IdaraId_FK=a.IdaraId_FK AND r.IdaraId_FK=a.IdaraId_FK
+              AND x.buildingDetailsID_FK=a.buildingDetailsID_FK AND r.buildingDetailsID_FK IS NULL
+              AND r.AssignPeriodID_FK IS NULL AND b.LastActionTypeID=4
+              AND k.buildingActionTypeID_FK=4 AND k.buildingActionActive=1 AND k.generalNo_FK IS NULL
+              AND LTRIM(RTRIM(k.buildingDetailsNo)) COLLATE DATABASE_DEFAULT=LTRIM(RTRIM(a.buildingDetailsNo)) COLLATE DATABASE_DEFAULT
+              AND k.entryDate>a.entryDate AND x.entryDate=k.entryDate AND r.entryDate=k.entryDate));
+
+    INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
+    SELECT N'Allocation migration',N'Unresolved legacy response periods',0,COUNT_BIG(*),COUNT_BIG(*),
+           CASE WHEN COUNT_BIG(*)=0 THEN 'PASS' ELSE 'FAIL' END,
+           N'Historical periods are response-closed after continuation; no current 38/40/45/46/47 may remain in them.'
+    FROM Housing.AssignPeriod p
+    WHERE p.IdaraId_FK=@IdaraId AND p.AssignPeriodDescrption LIKE N'Legacy allocation migration - WaitingClass %'
+      AND (ISNULL(p.AssignPeriodFinalEND,-1)<>0 OR p.AssignPeriodFinalEnddate IS NULL
+           OR EXISTS (SELECT 1 FROM #S7Waiting w WHERE w.AssignPeriodID=p.AssignPeriodID AND w.LastActionTypeID IN (38,40,45,46,47)));
 
     INSERT @Checks(Category,CheckName,ExpectedValue,ActualValue,Difference,Result,Notes)
     SELECT N'Evacuation actions',N'Evacuation actions completeness',s.c,t.c,t.c-s.c,
@@ -2987,7 +3260,7 @@ N'Action 27 requires an existing waiting root of type 1 or 7. Historical inactiv
             (1,1,N'إرسال طلب قراءة العدادات',59),
             (2,2,N'مرسل للتدقيق المالي - مرحلة 2',57),
             (3,3,N'مرسل للتدقيق المالي - مرحلة 3',57),
-            (4,4,N'انتهى التدقيق المالي',58),
+            (4,4,N'انتهى التدقيق المالي',57) /* FIX_EVACUATION_STAGE4_REPORT_V1 */,
             (5,5,N'اكتمل الإخلاء نهائيا',3)
         ) stage(StageOrder,OldExtraInt1,StageName,ExpectedTargetActionTypeID)
     )
@@ -3139,6 +3412,9 @@ N'Action 27 requires an existing waiting root of type 1 or 7. Historical inactiv
           WHERE nextAction.buildingActionParentID=t.ActionID
       )
     ORDER BY t.GeneralNo,t.WaitingClassID,t.RootActionID,Depth100ActionID;
+    IF @FailOnMismatch=1 AND EXISTS(SELECT 1 FROM @Checks WHERE Result='FAIL')
+        THROW 61519,N'Migration validation failed; deployment rolled back.',1;
+
 END;
 
 GO
