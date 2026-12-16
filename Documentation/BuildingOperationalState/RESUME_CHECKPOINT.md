@@ -9,7 +9,7 @@
 | LAST_COMPLETED_BATCH | P0-02A — Static analysis + Live Manifest |
 | LAST_RESULT | PASS: 16/16 live definitions available; 4/4 recovered hashes match; 16 active handover rules; source parity not established |
 | P0-01 | Initial inventory received; core extraction recovered; detailed discovery still open |
-| NEXT_BATCH | P0-02B writer and gateway inventory — run local read-only script |
+| NEXT_BATCH | P0-02B-OFFLINE — classify existing inventory and organization source |
 | ARCHITECTURE_DECISION | NOT APPROVED |
 | PRODUCTION_CHANGES | NONE within this reengineering task |
 | CLOSED_PHASES | 0/8 |
@@ -28,7 +28,7 @@
 - ملفات الأدلة الأصلية ليست محفوظة في GitHub؛ عند عدم توفرها في محادثة لاحقة اطلب الملف الأصلي ولا تدّع تحليله.
 
 ## الخطوة التالية بالتحديد
-1. تم تحليل التعريفات الأربعة المستعادة وفحص 9 SPs من نسخة المنظمة مبدئيا. راجع تحديث P0-02A في السجل التفصيلي. تم استلام manifest الحي: 16/16، وبصمات الأربعة تطابق الاستخراج السابق. التالي: تشغيل P0_02B_Writer_Inventory_ReadOnly.sql وإرفاق النتائج.
+1. تم تحليل التعريفات الأربعة المستعادة وفحص 9 SPs من نسخة المنظمة مبدئيا. راجع تحديث P0-02A في السجل التفصيلي. تم استلام manifest الحي: 16/16، وبصمات الأربعة تطابق الاستخراج السابق. التالي: متابعة P0-02B-OFFLINE من تقرير P0-01 ومصدر المنظمة؛ لا تشغل استعلامي الجرد السابقين.
 2. تجهيز دفعة P0-02 للقراءة فقط لاستخراج تعريفات الإجراءات التشغيلية المطلوبة ومسارات الكتابة والتبعيات غير المباشرة، بالاستناد إلى الجرد السابق دون تكراره.
 3. فحص مسارات التخصيص والتسكين والإخلاء والتبديل والصيانة والترحيل والمالية المتأثرة، مع تمييز المؤكد من الافتراض.
 4. لا تنتقل إلى Phase 1 حتى اكتمال P0-03 وP0-04 واعتماد baseline.
@@ -36,7 +36,10 @@
 
 كل استعلام تشخيصي يسبق بعبارة: «قراءة فقط ولا يغير شيء».
 
-P0-02 = IN PROGRESS. P0-02A static analysis and live manifest completed; P0-02B not executed. DISC-01..08 open; no confirmed data defect or architecture approval.
+P0-02 = IN PROGRESS. P0-02A static analysis and live manifest completed; P0-02B/P0-02B1 attempted, expensive; offline classification in progress. DISC-01..08 open; no confirmed data defect or architecture approval.
 
 GOV-006: عند الانتقال للعمل من نسخة مستعادة مصرح بها، سجل وقت النسخة والاستعادة وميز RESTORED_SNAPSHOT عن LIVE وعن SOURCE_SNAPSHOT. لا نقل أو نشر بيانات جهة العمل دون تصريح. لا حفظ backup أو raw SQL outputs في المستودع العام.
-P0-02B script prepared locally; awaiting SSMS results. Do not repeat manifest or core HEX recovery unless definitions change.
+P0-02B and P0-02B1 superseded; do not rerun. Cancellation requested, not confirmed. Do not repeat manifest or core HEX recovery unless definitions change.
+
+## نقطة الاستئناف الجديدة
+P0-02B-OFFLINE: تم تحليل 177 مرشحا من تقرير P0-01 (110 إجراءات مخزنة)، 54 مرشح كتابة أولي غير مؤرخ بعد تصفية إشارات MentionsAction وMentionsDMLKeyword. لا تعتبر هذه القائمة نهائية. راجع القسم 12 في السجل التفصيلي: اكتشفت أدلة كتابة إضافية من نسخة المنظمة في مسارات الإمهال والانتظار والترحيل ومزامنة التخصيص. أكمل التصنيف خارج SQL Server؛ لا جرد حي شامل، ولا إعادة PASS السابق. تحقق حي محدود فقط عند الحاجة.
