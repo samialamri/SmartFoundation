@@ -62,3 +62,6 @@ Current production view is final V7-derived baseline; no repeat V1–V7. Actual 
 
 ## P0-02C — Candidate A
 NEXT_BATCH: تنفيذ P0_02C_CandidateA_Isolated_Benchmark.sql على نسخة DATACORE...TEST... معزولة ومصرح بها فقط. الملف محلي وليس منشورا في المستودع العام. Candidate A يختبر FORCESEEK على PK_BuildingAction للاسم المستعار a في OperationalFlow، دون تعديل منطق الفيو. لا تنفيذ على LIVE ولا تغيير دائم. بصمة المرجع مثبتة؛ المقارنة الثنائية لجميع الأعمدة وتفرد المفتاح وmetadata وقياس الأداء مضمّنة. الحالة PREPARED / TEST PENDING؛ لا نتائج اختبار بعد. راجع القسم 17.
+
+## Candidate A result checkpoint
+PASS_CURRENT_SNAPSHOT reported: 2660/2660 rows, zero schema differences, duplicate keys and bidirectional differences; BENCHMARK_COMPLETE. DatabaseName=DATACORE, isolation not verified and inconsistent with intended guard; do not rerun on production. NEXT: inspect existing Messages and Actual SQLPLAN for both baseline and candidate, establish test environment and actual executed script if necessary. Performance PENDING, scalability PENDING, no deployment approval. See section 18.
