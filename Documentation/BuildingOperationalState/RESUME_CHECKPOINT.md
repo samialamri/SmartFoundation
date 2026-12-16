@@ -56,3 +56,6 @@ NEXT: حل تصنيف 28 DynamicHint من المصدر، حصر alias DML وال
 
 ## GOV-007 — الهدف الحاكم
 تحسين أداء الفيو الحالي دون أي إخلال بنتائجه. لا تغيير قواعد العمل أو إعادة هندسة شاملة ضمن هذه المهمة دون اعتماد مستقل. المطلوب تطابق schema وكل الصفوف والقيم وتعددها على لقطة واحدة، ثم قياس الأداء. راجع القسم 15. الخطوة التالية مراجعة نسخ V1–V7 السابقة وخطط التنفيذ وتحديد موضع التكلفة، مع استكمال التبعيات المؤثرة فقط. لا تعديل حي.
+
+## Actual plan checkpoint — 2026-12-16
+Current production view is final V7-derived baseline; no repeat V1–V7. Actual plan received and analyzed: 2660 rows, 306 operators, 2394 ms plan CPU/elapsed. Node 241 in OperationalFlow anchor: 1736 ms CPU, 4745418 rows read, 1922 executions, 1919 rows output, 124930 logical reads. Node 245 eventually restricts to 53 recorded allocations. Next: design minimal equivalent anchor access-path candidate in isolated restored database, compare all output columns and multiplicity exactly, then benchmark actual plan. No live changes, no new index approved, no raw plan in public repo. See section 16. P0 remains open.
