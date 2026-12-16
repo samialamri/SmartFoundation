@@ -101,3 +101,6 @@ E/F equivalence PASS_CURRENT_SNAPSHOT; original/E/F CPU 2454/438/453 ms, elapsed
 
 ## GOV-008 — optimization freeze
 User directs satisfactory improvement over excessive rewrites. Freeze corrected E as final validation candidate; reject F and stop new optimization candidates for now. NEXT isolated safety/regression, consumer shapes and realistic scale qualification only. Resume optimization only for demonstrated material issues with user agreement. Current snapshot equivalence PASS, scale and deployment PENDING; no production modifications authorized. Section 30.
+
+## P0-03A validation checkpoint
+Frozen corrected E remains unchanged. Local P0_03A_CandidateE_ConsumerValidation.sql prepared, not executed. Strict isolated TEST guard; separate test view created inside transaction and rolled back. Exact schema and value comparison for full output, assignment filters, NULL, building join, department and representative handover point lookups. Empty coverage distinguished. Not full SP/workflow validation. NEXT execute in isolated restored test database only and return compact result sets; then edge-case and scale qualification. Section 31. No production deployment approval.
