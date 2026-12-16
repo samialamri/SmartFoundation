@@ -63,6 +63,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             bool canUpdate = false;
             bool canDelete = false;
             bool canUPDATENATIONALID = false;
+            bool canUpdateDashboardScope = false;
 
 
             List<OptionItem> IdaraOptions = new();
@@ -182,6 +183,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         if (permissionName == "UPDATEUSERS") canUpdate = true;
                         if (permissionName == "DELETEUSERS") canDelete = true;
                         if (permissionName == "UPDATENATIONALID") canUPDATENATIONALID = true;
+                        if (permissionName == "UPDATEHOUSINGDASHBOARDSCOPE") canUpdateDashboardScope = true;
                     }
 
 
@@ -214,8 +216,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             ["userTypeName_A"] = "الفئة",
                             ["idaraLongName_A"] = "الادارة",
                             ["EntryFullName"] = "منفذ الاجراء",
-                            ["distributorName_A"] = "القسم",
-                            ["entryDate"] = "تاريخ التنفيذ"
+                            ["DepartmentName"] = "القسم",
+                            ["entryDate"] = "تاريخ التنفيذ",
+                            ["DashboardScopeName"] = "نطاق الشاشة التفاعلية"
                         };
 
                         // 🧱 الأعمدة
@@ -251,6 +254,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             bool ismaritalStatusID_FK = c.ColumnName.Equals("maritalStatusID_FK", StringComparison.OrdinalIgnoreCase);
                             bool iseducationID_FK = c.ColumnName.Equals("educationID_FK", StringComparison.OrdinalIgnoreCase);
                             bool isdistributorID = c.ColumnName.Equals("distributorID", StringComparison.OrdinalIgnoreCase);
+                            bool isInactiveReason = c.ColumnName.Equals("InactiveReason", StringComparison.OrdinalIgnoreCase);
+                            bool isDepartmentID = c.ColumnName.Equals("DepartmentID", StringComparison.OrdinalIgnoreCase);
+                            bool isdistributorName_A = c.ColumnName.Equals("distributorName_A", StringComparison.OrdinalIgnoreCase);
 
                             dynamicColumns.Add(new TableColumn
                             {
@@ -258,7 +264,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                                 Label = headerMap.TryGetValue(c.ColumnName, out var label) ? label : c.ColumnName,
                                 Type = colType,
                                 Sortable = true,
-                                Visible = !(isUsersAuthTypeID || isuserActive || isIdaraID|| isfirstName_A || issecondName_A || isthirdName_A || islastName_A || isfirstName_E || issecondName_E || isthirdName_E || islastName_E || isuserTypeID_FK || isnationalIDIssueDate || isdateOfBirth || isgenderID_FK || isnationalityID_FK || isreligionID_FK || ismaritalStatusID_FK || iseducationID_FK || isdistributorID)
+                                Visible = !c.ColumnName.Equals("ShowFullDashboard", StringComparison.OrdinalIgnoreCase) && !(isUsersAuthTypeID || isuserActive || isIdaraID || isfirstName_A || issecondName_A || isthirdName_A || islastName_A || isfirstName_E || issecondName_E || isthirdName_E || islastName_E || isuserTypeID_FK || isnationalIDIssueDate || isdateOfBirth || isgenderID_FK || isnationalityID_FK || isreligionID_FK || ismaritalStatusID_FK || iseducationID_FK || isdistributorID || isInactiveReason || isDepartmentID || isdistributorName_A)
                             });
                         }
 
@@ -273,8 +279,8 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             }
 
                             // التأكد من وجود حقل الـ Id
-                          
-                            
+
+
 
 
                             // تعبئة p01..p04 لاستخدامها في الفورم
@@ -304,15 +310,16 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             dict["p27"] = Get("maritalStatusID_FK");
                             dict["p28"] = Get("educationID_FK");
                             dict["p36"] = Get("distributorID");
+                            dict["p38"] = Get("ShowFullDashboard")?.ToString();
 
                             rowsList.Add(dict);
                         }
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.buildingClassDataSetError = ex.Message;
+                ViewBag.buildingClassDataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
 
@@ -326,10 +333,6 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 new FieldConfig { Name = "redirectController",  Type = "hidden", Value = ControllerName},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "INSERTUSERS" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField,   Type = "hidden" },
 
                 new FieldConfig { Name = "p01", Label = "الرقم المرجعي",Type = "hidden", Readonly = true, ColCss = "3" },
@@ -368,11 +371,21 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 new FieldConfig { Name = "p14", Label = "صلاحية النظام",Type = "select",   Required = true, ColCss = "3", Options= UsersAuthTypeOptions,Select2 = true },
 
                 new FieldConfig { Name = "p16", Label = "نوع المستخدم",Type = "select",   Required = true, ColCss = "3", Options= userTypeOptions,Select2 = true },
-                
+                new FieldConfig
+                {
+                    Name = "p37",
+                    Label = "كلمة المرور المؤقتة",
+                    Type = "password",
+                    Required = true,
+                    ColCss = "6",
+                    MaxLength = 200,
+                    HelpText = "8 خانات على الأقل، وتتضمن حرفًا إنجليزيًا كبيرًا وحرفًا إنجليزيًا صغيرًا."
+                },
 
 
 
-                
+
+
                 new FieldConfig { Name = "p24", Label = "الجنس",Type = "select",   Required = true, ColCss = "3", Options= genderOptions,Select2 = true },
                 new FieldConfig { Name = "p25", Label = "الجنسية",Type = "select",   Required = true, ColCss = "3", Options= nationalityOptions,Select2 = true },
                 new FieldConfig { Name = "p26", Label = "الديانة",Type = "select",   Required = true, ColCss = "3", Options= religionOptions,Select2 = true },
@@ -392,10 +405,6 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 new FieldConfig { Name = "redirectController",  Type = "hidden", Value = ControllerName},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "UPDATEUSERS" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField,   Type = "hidden" },
 
                 new FieldConfig { Name = "p01", Label = "الرقم المرجعي",Type = "hidden", Readonly = true, ColCss = "3" },
@@ -458,10 +467,6 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 new FieldConfig { Name = "redirectController",  Type = "hidden", Value = ControllerName},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "DELETEUSERS" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField,   Type = "hidden" },
 
                 new FieldConfig { Name = "p01", Label = "الرقم المرجعي",Type = "hidden", Readonly = true, ColCss = "3" },
@@ -514,13 +519,96 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 new FieldConfig { Name = "redirectController",  Type = "hidden", Value = ControllerName},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "RESETUSERPASSWORD" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField,   Type = "hidden" },
 
                 new FieldConfig { Name = "p01", Label = "الرقم المرجعي",Type = "hidden", Readonly = true, ColCss = "3" },
+                new FieldConfig { Name = "p02", Label = "رقم الهوية الوطنية",Type = "text",   Required = true,  ColCss = "6", TextMode = "number",MaxLength=10 ,Readonly=true  },
+                 new FieldConfig { Name = "p03", Label = "الرقم العام",Type = "text",   Required = true, ColCss = "6", TextMode="number",MaxLength=10,Readonly=true },
+
+                new FieldConfig { Name = "p22", Label = "تاريخ اصدار الهوية",Type = "hidden",   Required = true, ColCss = "3" },
+                new FieldConfig { Name = "p17", Label = "الادارة",Type = "hidden",   Required = true, ColCss = "3", Options= IdaraOptions,Select2 = true, Value=IdaraId, Disabled = true },
+
+                new FieldConfig { Name = "p04", Label = "الاسم الاول بالعربي",Type = "text",   Required = true, ColCss = "3", TextMode = "arabic",Readonly=true },
+                new FieldConfig { Name = "p05", Label = "الاسم الثاني بالعربي",Type = "text",   Required = true, ColCss = "3", TextMode = "arabic",Readonly=true },
+                new FieldConfig { Name = "p06", Label = "الاسم الثالث بالعربي",Type = "text",   Required = true, ColCss = "3", TextMode = "arabic",Readonly=true },
+
+                new FieldConfig { Name = "p08", Label = "الاسم الاخير بالعربي",Type = "text",   Required = true, ColCss = "3", TextMode = "arabic",Readonly=true },
+
+                new FieldConfig { Name = "p09", Label = "الاسم الاول بالانجليزي",Type = "hidden",   Required = false, ColCss = "3", TextMode="english" },
+                new FieldConfig { Name = "p10", Label = "الاسم الثاني بالانجليزي",Type = "hidden",   Required = false, ColCss = "3", TextMode="english" },
+
+                new FieldConfig { Name = "p11", Label = "الاسم الثالث بالانجليزي",Type = "hidden",   Required = false, ColCss = "3", TextMode="english" },
+
+                new FieldConfig { Name = "p13", Label = "الاسم الاخير بالانجليزي",Type = "hidden",   Required = false, ColCss = "3", TextMode="english" },
+
+
+                new FieldConfig { Name = "p14", Label = "صلاحية النظام",Type = "hidden",   Required = true, ColCss = "3", Options= UsersAuthTypeOptions,Select2 = true,Readonly=true },
+
+                new FieldConfig { Name = "p16", Label = "نوع المستخدم",Type = "hidden",   Required = true, ColCss = "3", Options= userTypeOptions,Select2 = true,Readonly=true },
+                new FieldConfig
+                {
+                    Name = "p37",
+                    Label = "كلمة المرور المؤقتة الجديدة",
+                    Type = "password",
+                    Required = true,
+                    ColCss = "6",
+                    MaxLength = 200,
+                    HelpText = "8 خانات على الأقل، وتتضمن حرفًا إنجليزيًا كبيرًا وحرفًا إنجليزيًا صغيرًا."
+                },
+
+
+
+
+
+                new FieldConfig { Name = "p23", Label = "تاريخ الميلاد",Type = "hidden",   Required = true, ColCss = "3" },
+                new FieldConfig { Name = "p24", Label = "الجنس",Type = "hidden",   Required = true, ColCss = "3", Options= genderOptions,Select2 = true },
+                new FieldConfig { Name = "p25", Label = "الجنسية",Type = "hidden",   Required = true, ColCss = "3", Options= nationalityOptions,Select2 = true },
+                new FieldConfig { Name = "p26", Label = "الديانة",Type = "hidden",   Required = true, ColCss = "3", Options= religionOptions,Select2 = true },
+                new FieldConfig {Name = "p27", Label = "الحالة الاجتماعية", Type = "hidden", Required = true, ColCss = "3", Options = maritalStatusOptions, Select2 = true},
+                new FieldConfig {Name = "p28", Label = "الدرجة العلمية", Type = "hidden", Required = true, ColCss = "3", Options = EducationOptions, Select2 = true},
+
+
+                 new FieldConfig { Name = "p35", Label = "سبب التحديث",Type = "hidden",   Required = true, ColCss = "6" },
+
+            };
+
+            var DashboardScopeFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "UPDATEHOUSINGDASHBOARDSCOPE" },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", Readonly = true },
+                new FieldConfig { Name = "FullName", Label = "المستخدم", Type = "text", Readonly = true, ColCss = "6" },
+                new FieldConfig { Name = "idaraLongName_A", Label = "الإدارة", Type = "text", Readonly = true, ColCss = "6" },
+                new FieldConfig
+                {
+                    Name = "p38",
+                    Label = "نطاق الشاشة التفاعلية",
+                    Type = "select",
+                    Required = true,
+                    ColCss = "6",
+                    Options = new List<OptionItem>
+                    {
+                        new OptionItem { Value = "0", Text = "إدارة المستخدم فقط" },
+                        new OptionItem { Value = "1", Text = "جميع الإدارات" }
+                    }
+                },
+                new FieldConfig { Name = "p35", Label = "سبب تعديل نطاق العرض", Type = "textarea", Required = true, MaxLength = 1000, ColCss = "6" }
+            };
+
+            var ReactivateUserFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "REACTIVATEUSER" },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+
+             new FieldConfig { Name = "p01", Label = "الرقم المرجعي",Type = "hidden", Readonly = true, ColCss = "3" },
                 new FieldConfig { Name = "p02", Label = "رقم الهوية الوطنية",Type = "text",   Required = true,  ColCss = "6", TextMode = "number",MaxLength=10 ,Readonly=true  },
                  new FieldConfig { Name = "p03", Label = "الرقم العام",Type = "text",   Required = true, ColCss = "6", TextMode="number",MaxLength=10,Readonly=true },
 
@@ -549,15 +637,6 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
 
 
-                new FieldConfig { Name = "p23", Label = "تاريخ الميلاد",Type = "hidden",   Required = true, ColCss = "3" },
-                new FieldConfig { Name = "p24", Label = "الجنس",Type = "hidden",   Required = true, ColCss = "3", Options= genderOptions,Select2 = true },
-                new FieldConfig { Name = "p25", Label = "الجنسية",Type = "hidden",   Required = true, ColCss = "3", Options= nationalityOptions,Select2 = true },
-                new FieldConfig { Name = "p26", Label = "الديانة",Type = "hidden",   Required = true, ColCss = "3", Options= religionOptions,Select2 = true },
-                new FieldConfig {Name = "p27", Label = "الحالة الاجتماعية", Type = "hidden", Required = true, ColCss = "3", Options = maritalStatusOptions, Select2 = true},
-                new FieldConfig {Name = "p28", Label = "الدرجة العلمية", Type = "hidden", Required = true, ColCss = "3", Options = EducationOptions, Select2 = true},
-
-
-                 new FieldConfig { Name = "p35", Label = "سبب التحديث",Type = "hidden",   Required = true, ColCss = "6" },
 
             };
 
@@ -576,7 +655,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 Searchable = true,
                 AllowExport = true,
                 PanelTitle = "ادارة المستخدمين ",
-               
+
                 Toolbar = new TableToolbarConfig
                 {
                     ShowRefresh = false,
@@ -585,10 +664,12 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                     ShowExportExcel = false,
                     ShowAdd = canInsert,
                     ShowEdit = canUpdate,
+                    ShowEdit1 = canUpdateDashboardScope,
                     ShowDelete = canDelete,
                     ShowDelete1 = canDelete,
+                    ShowDelete2 = canUpdate,
                     ShowBulkDelete = false,
-                    ShowExportPdf=true,
+                    ShowExportPdf = true,
                     ExportConfig = new TableExportConfig
                     {
                         EnablePdf = true,
@@ -598,7 +679,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         PdfOrientation = "portrait",
                         PdfShowPageNumbers = true,
                         Filename = "Residents",
-                        PdfShowGeneratedAt = false, 
+                        PdfShowGeneratedAt = false,
                     },
 
                     Add = new TableAction
@@ -636,7 +717,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         ModalMessageClass = "bg-red-50 border border-red-200 text-red-700",
                         OpenForm = new FormConfig
                         {
-                            FormId = "BuildingTypeEditForm", 
+                            FormId = "BuildingTypeEditForm",
                             Title = "تعديل بيانات مستخدم",
                             Method = "post",
                             ActionUrl = "/crud/update",
@@ -651,24 +732,24 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
                     Delete = new TableAction
                     {
-                        Label = "حذف مستخدم",
-                        Icon = "fa fa-trash",
+                        Label = "تعطيل مستخدم",
+                        Icon = "fa fa-user-slash",
                         Color = "danger",
                         //Placement = TableActionPlacement.ActionsMenu, 
                         IsEdit = true,
                         OpenModal = true,
                         ModalTitle = "<i class='fa fa-exclamation-triangle text-red-600 text-xl mr-2'></i> تحذير",
-                        ModalMessage = "هل أنت متأكد من حذف هذا المستخدم؟",
+                        ModalMessage = "هل أنت متأكد من تعطيل هذا المستخدم؟",
                         ModalMessageClass = "bg-red-50 border border-red-200 text-red-700",
                         OpenForm = new FormConfig
                         {
                             FormId = "buildingClassDeleteForm",
-                            Title = "تأكيد حذف المستخدم",
+                            Title = "تأكيد تعطيل المستخدم",
                             Method = "post",
                             ActionUrl = "/crud/delete",
                             Buttons = new List<FormButtonConfig>
                             {
-                                new FormButtonConfig { Text = "حذف",   Type = "submit", Color = "danger",  },
+                                new FormButtonConfig { Text = "تعطيل",   Type = "submit", Color = "danger",  },
                                 new FormButtonConfig { Text = "إلغاء", Type = "button", Color = "secondary", OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
                             },
                             Fields = DeleteUserFields
@@ -705,6 +786,88 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         RequireSelection = true,
                         MinSelection = 1,
                         MaxSelection = 1
+                    },
+
+                    Edit1 = new TableAction
+                    {
+                        Label = "نطاق الشاشة التفاعلية",
+                        Icon = "fa fa-display",
+                        Color = "info",
+                        Show = canUpdateDashboardScope,
+                        IsEdit = true,
+                        OpenModal = true,
+                        ModalTitle = "تعديل نطاق الشاشة التفاعلية",
+                        OpenForm = new FormConfig
+                        {
+                            FormId = "dashboardScopeEditForm",
+                            Title = "تعديل نطاق الشاشة التفاعلية",
+                            Method = "post",
+                            ActionUrl = "/crud/update",
+                            SubmitText = "حفظ التعديلات",
+                            CancelText = "إلغاء",
+                            Fields = DashboardScopeFields
+                        },
+                        RequireSelection = true,
+                        MinSelection = 1,
+                        MaxSelection = 1,
+                        Guards = new TableActionGuards
+                        {
+                            AppliesTo = "any",
+                            DisableWhenAny = new List<TableActionRule>
+                            {
+                                new TableActionRule
+                                {
+                                    Field = "userActive",
+                                    Op = "eq",
+                                    Value = false,
+                                    Message = "حساب المستخدم غير نشط",
+                                    Priority = 3
+                                }
+                            }
+                        }
+                    },
+
+                    Delete2 = new TableAction
+                    {
+                        Label = "إعادة تنشيط المستخدم",
+                        Icon = "fa fa-user-check",
+                        Color = "success",
+                        IsEdit = true,
+                        OpenModal = true,
+                        ModalTitle = "إعادة تنشيط حساب المستخدم",
+                        ModalMessage = "سيُعاد تنشيط الحساب المعطل . هل تريد المتابعة؟",
+                        ModalMessageClass = "bg-green-50 border border-green-200 text-green-700",
+                        OpenForm = new FormConfig
+                        {
+                            FormId = "reactivateUserForm",
+                            Title = "تأكيد إعادة تنشيط المستخدم",
+                            Method = "post",
+                            ActionUrl = "/crud/update",
+                            Buttons = new List<FormButtonConfig>
+                            {
+                                new FormButtonConfig { Text = "إعادة التنشيط", Type = "submit", Color = "success" },
+                                new FormButtonConfig { Text = "إلغاء", Type = "button", Color = "secondary", OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
+                            },
+                            Fields = ReactivateUserFields
+                        },
+                        RequireSelection = true,
+                        MinSelection = 1,
+                        MaxSelection = 1,
+                        Guards = new TableActionGuards
+                        {
+                            AppliesTo = "any",
+                            DisableWhenAny = new List<TableActionRule>
+                            {
+                                new TableActionRule
+                                {
+                                    Field = "userActive",
+                                    Op = "eq",
+                                    Value = true,
+                                    Message = "حساب المستخدم نشط بالفعل",
+                                    Priority = 3
+                                }
+                            }
+                        }
                     },
                 }
             };

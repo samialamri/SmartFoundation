@@ -12,7 +12,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 {
     public partial class ElectronicBillSystemController : Controller
     {
-        public async Task<IActionResult> MeterReadForOccubentAndExit(int pdf = 0)
+        public async Task<IActionResult> MeterReadForOccubentAndExit([FromQuery(Name = "U")] string? residentInfoID_ = null, int pdf = 0)
         {
             //  قراءة السيشن والكونتكست
             if (!InitPageContext(out var redirect))
@@ -25,7 +25,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 
 
 
-            string? residentInfoID_ = Request.Query["U"].FirstOrDefault();
+            //string? residentInfoID_ = Request.Query["U"].FirstOrDefault();
 
             residentInfoID_ = string.IsNullOrWhiteSpace(residentInfoID_) ? null : residentInfoID_.Trim();
 
@@ -374,9 +374,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.BuildingTypeDataSetError = ex.Message;
+                ViewBag.BuildingTypeDataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
 
@@ -391,13 +391,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "METERREADFOROCCUBENTANDEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -467,13 +463,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "UPDATEMETERREADFOROCCUBENTANDEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -501,7 +493,25 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                 new FieldConfig { Name = "p28", Label = "meterReadID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p29", Label = "LastActionDate", Type = "hidden", ColCss = "3", Readonly = true },
 
-                 new FieldConfig { Name = "p27", Label = "تسجيل القراءة", Type = "number", ColCss = "6",Required = true,HelpText="يجب ان تكون القراءة ارقام فقط*",MaxLength=3900 },
+                 new FieldConfig
+                 {
+                     Name = "p27",
+                     Label = "القراءة المعدلة",
+                     Type = "search",
+                     TextMode = "numeric",
+                     ColCss = "6",
+                     Required = true,
+                     HelpText = "يجب ان تكون القراءة ارقام فقط*",
+                     MaxLength = 3900,
+                     ExtraButton = new Dictionary<string, object?>
+                     {
+                         ["Text"] = "تحقق",
+                         ["ClassName"] = "btn btn-warning",
+                         ["SlotKey"] = "m4"
+                     }
+                 },
+                new FieldConfig { Name = "p50", Label = "النظام لاحظ وجود قراءة غير طبيعيه هل انت متأكد من تعديل القراءة وانها صحيحة؟", Type = "checkbox", Required = true, ColCss = "12" },
+                new FieldConfig { Name = "p99", Type = "hidden", Value = "0" },
 
                 new FieldConfig { Name = "p13", Label = "IdaraId", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p16", Label = "LastActionTypeID", Type = "hidden", ColCss = "3", Readonly = true },
@@ -523,13 +533,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "APPROVEMETERREADFOROCCUBENTANDEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrlOnly },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -836,6 +842,75 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                 }
             };
 
+            var visibleFieldsEditVerify = ExitOrOccubent_ == "1"
+                ? new List<string> { "meterNo", "LastRead", "CurrentRead", "ReadDiff" }
+                : new List<string> { "meterNo", "LastRead", "CurrentRead", "ReadDiff", "PRICE", "PRICETAX", "ServicePriceWithTAX", "TotalPrice" };
+
+            var extraEditVerifyMeta = new Dictionary<string, object?>
+            {
+                ["EnableSearch"] = false,
+                ["ShowMeta"] = false,
+                ["PageSize"] = 5,
+                ["Sortable"] = false,
+                ["showRowNumbers"] = false,
+
+                ["extraSlotKey"] = "m4",
+                ["extraTitle"] = ExitOrOccubent_ == "1"
+                    ? "قراءة التسكين المعدلة المتوقعة"
+                    : "فاتورة الإخلاء المعدلة المتوقعة",
+                ["useRowExtra"] = true,
+                ["lazyExtra"] = true,
+                ["extraEndpoint"] = "/crud/extradataload",
+                ["allowNoSelection"] = true,
+                ["extraTriggerMode"] = "button",
+                ["extraTriggerField"] = "p27",
+                ["extraButtonText"] = "تحقق",
+
+                ["ctx"] = extraEditCtx,
+                ["extraRequest"] = new Dictionary<string, object?>
+                {
+                    ["pageName_"] = PageName,
+                    ["ActionType"] = "MeterEditedBill",
+                    ["tableIndex"] = 0
+                },
+                ["extraParamMap"] = new Dictionary<string, string>
+                {
+                    ["parameter_01"] = "p23",
+                    ["parameter_02"] = "p28",
+                    ["parameter_03"] = "p27"
+                },
+
+                ["verifyField"] = "p99",
+                ["verifyResetFields"] = new List<string> { "p23", "p28", "p27" },
+                ["verifyRequiredMessage"] = "يجب الضغط على زر التحقق أولاً قبل حفظ التعديل",
+
+                ["rowColorColumn"] = "checks",
+                ["rowColorOperator"] = "=",
+                ["rowColorValue"] = "0",
+                ["rowColorTrueStyle"] = "background:#f74f53;color:#ffffff;",
+                ["rowColorFalseStyle"] = "",
+
+                ["toggleField"] = "p50",
+                ["toggleColumn"] = "checks",
+                ["toggleOperator"] = "=",
+                ["toggleValue"] = 0,
+                ["toggleDefaultHidden"] = true,
+                ["toggleRequiredWhenShown"] = true,
+
+                ["visibleFields"] = visibleFieldsEditVerify,
+                ["headerMap"] = new Dictionary<string, string>
+                {
+                    ["meterNo"] = "رقم العداد",
+                    ["LastRead"] = "القراءة السابقة",
+                    ["CurrentRead"] = "القراءة المعدلة",
+                    ["ReadDiff"] = "فرق القراءة",
+                    ["PRICE"] = "المبلغ",
+                    ["PRICETAX"] = "الضريبة",
+                    ["ServicePriceWithTAX"] = "رسوم الخدمة",
+                    ["TotalPrice"] = "الإجمالي"
+                }
+            };
+
 
             //  UPDATE fields (Form Default / Form 46+)  تجريبي نرجع نمسحه او نعدل عليه
             var extraTitlemetaB = ExitOrOccubent_ == "1"
@@ -976,6 +1051,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                         MaxSelection = 1,
 
                         Meta = extraMetaAutoOpen,
+                        Meta1 = extraEditVerifyMeta,
 
 
                         Guards = new TableActionGuards

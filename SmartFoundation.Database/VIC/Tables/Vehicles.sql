@@ -33,3 +33,11 @@
     CONSTRAINT [FK_Vehicles_Idara] FOREIGN KEY ([IdaraID_FK]) REFERENCES [dbo].[Idara] ([idaraID])
 );
 
+
+
+
+GO
+
+
+GO
+

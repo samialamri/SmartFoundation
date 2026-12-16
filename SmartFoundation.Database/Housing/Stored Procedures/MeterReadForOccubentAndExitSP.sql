@@ -1,4 +1,4 @@
-﻿
+
 CREATE PROCEDURE [Housing].[MeterReadForOccubentAndExitSP] 
 (
 
@@ -86,23 +86,54 @@ BEGIN
    
 
 
-         IF @Action IN(N'MeterRead')
-        BEGIN
-         
-            IF NULLIF(LTRIM(RTRIM(@meterID)), N'') IS NULL
-            BEGIN
-                ;THROW 50001, N'معرف العداد غير مرسل بشكل صحيح', 1;
-            END
+         IF @Action IN
+(
+    N'MeterRead',
+    N'METERREADFOROCCUBENTANDEXIT',
+    N'UPDATEMETERREADFOROCCUBENTANDEXIT'
+)
+BEGIN
 
-          IF NULLIF(LTRIM(RTRIM(@NewMeterReadValue)), N'') IS NULL
-               OR TRY_CONVERT(BIGINT, @NewMeterReadValue) IS NULL
-               OR TRY_CONVERT(BIGINT, @NewMeterReadValue) < 0
-            BEGIN
-                ;THROW 50001, N'يجب إدخال قراءة عداد صحيحة (رقم صحيح موجب)', 1;
-            END
+    -- التحقق من معرف العداد
+    IF NULLIF(LTRIM(RTRIM(@meterID)), N'') IS NULL
+    BEGIN
+        ;THROW 50001, N'معرف العداد غير مرسل بشكل صحيح', 1;
+    END;
 
+    -- التحقق من أن القراءة رقم صحيح غير سالب
+    IF NULLIF(LTRIM(RTRIM(@NewMeterReadValue)), N'') IS NULL
+       OR TRY_CONVERT(BIGINT, @NewMeterReadValue) IS NULL
+       OR TRY_CONVERT(BIGINT, @NewMeterReadValue) < 0
+    BEGIN
+        ;THROW 50001, N'يجب إدخال قراءة عداد صحيحة (رقم صحيح غير سالب)', 1;
+    END;
 
-        END
+    -- بداية التعديل الجديد: التحقق من الحد الأعلى للعداد
+
+    DECLARE @ConfiguredMeterMaxRead BIGINT;
+
+    SELECT
+        @ConfiguredMeterMaxRead = mt.meterMaxRead
+    FROM Housing.Meter m
+    INNER JOIN Housing.MeterType mt
+        ON mt.meterTypeID = m.meterTypeID_FK
+    WHERE m.meterID = TRY_CONVERT(BIGINT, @meterID);
+
+    IF @ConfiguredMeterMaxRead IS NULL
+       OR @ConfiguredMeterMaxRead <= 0
+    BEGIN
+        ;THROW 50001, N'الحد الأقصى للعداد غير معرف بشكل صحيح', 1;
+    END;
+
+    IF TRY_CONVERT(BIGINT, @NewMeterReadValue)
+       > @ConfiguredMeterMaxRead
+    BEGIN
+        ;THROW 50001, N'القراءة المدخلة تتجاوز الحد الأقصى المسموح لهذا العداد', 1;
+    END;
+
+    -- نهاية التعديل الجديد
+
+END;
 
         
 
@@ -116,6 +147,125 @@ BEGIN
 
 
             BEGIN
+
+        DECLARE @Exit54PhysicalDate DATE = NULL,
+                @Exit59ReadAt DATETIME = GETDATE(),
+                @Exit54CreatedAt DATETIME = NULL,
+                @Exit54ActionID BIGINT = NULL,
+                @Exit54OccupentDate DATE = NULL,
+                @ExitBillFromDate DATE = NULL,
+                @ExitLastBaselineDate DATE = NULL,
+                @ExitLastBaselineReadID BIGINT = NULL,
+                @ExitFixedFeePreviouslyBilled BIT = 0;
+
+        IF TRY_CONVERT(INT,@buildingActionRoot) = 2
+        BEGIN
+            DECLARE @ExitReadingLockResult INT;
+            DECLARE @ExitReadingLockResource NVARCHAR(255)=
+                CONCAT(N'Housing.Occupancy:',@IdaraID_INT,N':',TRY_CONVERT(BIGINT,@buildingDetailsID));
+            EXEC @ExitReadingLockResult=sys.sp_getapplock
+                @Resource=@ExitReadingLockResource,
+                @LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=10000;
+            IF @ExitReadingLockResult<0
+                THROW 50001,N'تجري معالجة أخرى للمنزل؛ يرجى إعادة المحاولة.',1;
+
+            SELECT @Exit54PhysicalDate=TRY_CONVERT(DATE, exit54.ExitDate),
+                   @Exit54OccupentDate=TRY_CONVERT(DATE, exit54.OccupentDate),
+                   @Exit54CreatedAt=exit54.entryDate,
+                   @Exit54ActionID=exit54.buildingActionID
+            FROM Housing.BuildingAction stage59 WITH (UPDLOCK,HOLDLOCK)
+            JOIN Housing.BuildingAction exit54 WITH (UPDLOCK,HOLDLOCK)
+              ON exit54.buildingActionID=stage59.buildingActionParentID
+             AND exit54.buildingActionTypeID_FK=54 AND exit54.buildingActionActive=1
+            WHERE stage59.buildingActionID=TRY_CONVERT(BIGINT,@LastActionID)
+              AND stage59.buildingActionTypeID_FK=59 AND stage59.buildingActionActive=1
+              AND stage59.IdaraId_FK=@IdaraID_INT
+              AND stage59.residentInfoID_FK=TRY_CONVERT(BIGINT,@residentInfoID)
+              AND stage59.buildingDetailsID_FK=TRY_CONVERT(BIGINT,@buildingDetailsID)
+              AND exit54.residentInfoID_FK=TRY_CONVERT(BIGINT,@residentInfoID)
+              AND exit54.buildingDetailsID_FK=TRY_CONVERT(BIGINT,@buildingDetailsID)
+              AND exit54.IdaraId_FK=@IdaraID_INT;
+
+            IF @Exit54ActionID IS NULL OR @Exit54PhysicalDate IS NULL
+               OR @Exit54CreatedAt IS NULL OR @Exit54PhysicalDate>CONVERT(DATE,GETDATE())
+                THROW 50001, N'تعذر إثبات تاريخ الإخلاء الفعلي من الإجراء 54.', 1;
+
+            -- Use the documented occupancy date of this exact exit cycle.
+            -- A missing/invalid date must not silently produce a pre-occupancy invoice.
+            IF @Exit54OccupentDate IS NULL OR @Exit54OccupentDate>@Exit54PhysicalDate
+                THROW 50001, N'تعذر إثبات تاريخ بداية السكن من دورة الإخلاء 54.', 1;
+
+            SET @ExitBillFromDate =
+                CASE
+                    WHEN @Exit54OccupentDate > DATEFROMPARTS(YEAR(@Exit54PhysicalDate),MONTH(@Exit54PhysicalDate),1)
+                    THEN @Exit54OccupentDate
+                    ELSE DATEFROMPARTS(YEAR(@Exit54PhysicalDate),MONTH(@Exit54PhysicalDate),1)
+                END;
+
+            -- A regular reading posted between 54 and this exit reading is
+            -- allowed only when its active invoice belongs to this SAME resident.
+            IF EXISTS
+            (
+                SELECT 1 FROM Housing.MeterRead newer WITH (UPDLOCK,HOLDLOCK)
+                WHERE newer.meterID_FK=TRY_CONVERT(BIGINT,@meterID)
+                  AND newer.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+                  AND newer.IdaraID_FK=@IdaraID_INT
+                  AND newer.meterReadActive=1
+                  AND newer.meterReadTypeID_FK=2
+                  AND (newer.entryDate>@Exit54CreatedAt OR newer.dateOfRead>@Exit54CreatedAt)
+                  AND
+                  (
+                      newer.residentInfoID_FK IS NULL
+                      OR newer.residentInfoID_FK<>TRY_CONVERT(BIGINT,@residentInfoID)
+                      OR NOT EXISTS
+                      (
+                         SELECT 1 FROM Housing.Bills regular WITH (UPDLOCK,HOLDLOCK)
+                         WHERE regular.meterReadID=newer.meterReadID
+                           AND regular.BillTypeID_FK=2 AND regular.BillActive=1
+                           AND regular.meterID=newer.meterID_FK
+                           AND regular.residentInfoID_FK=TRY_CONVERT(BIGINT,@residentInfoID)
+                           AND regular.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+                           AND regular.idaraID_FK=@IdaraID_INT
+                      )
+                  )
+            )
+                THROW 50001, N'توجد قراءة دورية بعد 54 لا تتبع المستفيد أو لا تحمل فاتورة دورية صالحة؛ يلزم تصحيحها قبل الإخلاء.', 1;
+
+            SELECT TOP (1)
+                   @ExitLastBaselineDate=CONVERT(DATE,COALESCE(lastRead.dateOfRead,lastRead.entryDate)),
+                   @ExitLastBaselineReadID=lastRead.meterReadID
+            FROM Housing.MeterRead lastRead WITH (UPDLOCK,HOLDLOCK)
+            WHERE lastRead.meterID_FK=TRY_CONVERT(BIGINT,@meterID)
+              AND lastRead.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+              AND lastRead.IdaraID_FK=@IdaraID_INT
+              AND lastRead.meterReadActive=1
+            ORDER BY COALESCE(lastRead.dateOfRead,lastRead.entryDate) DESC,
+                     lastRead.meterReadID DESC;
+
+            -- Use the chronologically latest valid baseline up to this 59 read,
+            -- even when that baseline was recorded after 54 (but before 59).
+            IF @ExitLastBaselineDate IS NULL OR @ExitLastBaselineDate>CONVERT(DATE,@Exit59ReadAt)
+                THROW 50001, N'آخر قراءة للعداد أحدث من قراءة الإخلاء أو غير صالحة؛ لم تُصدر فاتورة.', 1;
+
+            IF EXISTS
+            (
+                SELECT 1 FROM Housing.Bills b WITH (UPDLOCK,HOLDLOCK)
+                JOIN Housing.MeterRead oldMonthly ON oldMonthly.meterReadID=b.meterReadID
+                WHERE b.meterID=TRY_CONVERT(BIGINT,@meterID)
+                  AND b.BillTypeID_FK=2 AND b.BillActive=1
+                  AND b.residentInfoID_FK=TRY_CONVERT(BIGINT,@residentInfoID)
+                  AND b.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+                  AND b.idaraID_FK=@IdaraID_INT
+                  AND b.PeriodYear=YEAR(@Exit54PhysicalDate)
+                  AND b.PeriodMonth=MONTH(@Exit54PhysicalDate)
+                  AND oldMonthly.meterReadActive=1
+                  AND oldMonthly.IdaraID_FK=@IdaraID_INT
+                  AND oldMonthly.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+                  AND CONVERT(DATE,COALESCE(oldMonthly.dateOfRead,oldMonthly.entryDate))<=@Exit54PhysicalDate
+            )
+                SET @ExitFixedFeePreviouslyBilled=1; -- historical check retained; no fee suppression
+        END;
+
 
         IF(@buildingActionRoot = 2)
         BEGIN
@@ -182,7 +332,7 @@ BEGIN
                select w.LastActionTypeID from Housing.V_WaitingList w where w.ActionID = @ActionID 
            ) NOT in (46,59)
             BEGIN
-                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا', 1;
+                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا او تم الغاء تسكين المستفيد', 1;
             END
 
             
@@ -349,7 +499,7 @@ BEGIN
                 , @GeneralNo
                 , @buildingDetailsID
                 , @buildingDetailsNo
-                , GETDATE()
+                , @Exit59ReadAt
                 , @NewMeterReadValue
                 , @LastActionID
                 , 1
@@ -502,6 +652,8 @@ BEGIN
     , [CurrentPeriodID]
     , [PeriodMonth]
     , [PeriodYear]
+    , [BillsFromDate]
+    , [BillsToDate]
     , [CurrentPeriodTax]
     , [meterNo]
     , [meterID]
@@ -653,8 +805,14 @@ SELECT
     , @meterReadTypeID_FK
     , s.PerviosPeriodID
     , 1
-    , s.PeriodMonth
-    , s.PeriodYear
+    , MONTH(@Exit54PhysicalDate)
+    , YEAR(@Exit54PhysicalDate)
+    -- Monthly accounting period starts on the first of the exit month,
+    -- except when this resident's actual occupancy began later in that month.
+    , @ExitBillFromDate
+    -- Official invoice date ends at 54. The entire meter delta remains
+    -- chargeable to the resident through the real 59 handover reading.
+    , @Exit54PhysicalDate
     , s.CurrentPeriodTax
     , s.meterNo
     , s.meterID
@@ -722,16 +880,17 @@ SELECT
     , GETDATE()
     , @entryData
     , @hostName
-FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMeterReadValue,@Identity_Insert) s;
-
-
-
-             
+FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMeterReadValue,@Identity_Insert) s
+WHERE s.meterReadID=@ExitLastBaselineReadID
+  AND s.IdaraId_FK=@IdaraID_INT
+  AND s.buildingDetailsID=TRY_CONVERT(BIGINT,@buildingDetailsID)
+  AND s.ReadDiff>=0
+  AND s.TotalPrice IS NOT NULL;
 
 
             IF NOT EXISTS (SELECT 1 FROM @InsertedBills)
             BEGIN
-                ;THROW 50002, N'حصل خطأ في تسجيل الفاتورة - Bills', 1;
+                ;THROW 50002, N'تعذر احتساب فاتورة الإخلاء: راجع ترابط العداد والمنزل والإدارة وقراءة الأساس والتعرفة.', 1;
             END;
 
             SELECT TOP (1) @Identity_Insert1 = BillID
@@ -1293,8 +1452,12 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
             
 
 
-            SELECT 1 AS IsSuccessful, N'تم تسجيل القراءة واصدار الفاتورة بنجاح' AS Message_;
-            RETURN;
+            IF @tc = 0
+    COMMIT TRANSACTION;
+
+SELECT 1 AS IsSuccessful,
+       N'تم تسجيل القراءة واصدار الفاتورة بنجاح' AS Message_;
+RETURN;
 
          END
 
@@ -1362,7 +1525,7 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
                select w.LastActionTypeID from Housing.V_WaitingList w where w.ActionID = @ActionID 
             ) NOT in (46,59)
             BEGIN
-                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا', 1;
+                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا او تم الغاء تسكين المستفيد', 1;
             END
 
             
@@ -2489,7 +2652,8 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
 
            END
             
-
+            IF @tc = 0
+    COMMIT TRANSACTION;
             SELECT 1 AS IsSuccessful, N'تم تعديل قراءة العداد بنجاح' AS Message_;
             RETURN;
         END
@@ -2538,7 +2702,7 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
                select w.LastActionTypeID from Housing.V_WaitingList w where w.ActionID = @ActionID 
             ) NOT in (46,59)
             BEGIN
-                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا', 1;
+                ;THROW 50001, N'تم قراءة عدادات الخدمات واعتمادها مسبقا او تم الغاء تسكين المستفيد', 1;
             END
 
             
@@ -2613,7 +2777,362 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
             END
 
 
+            /* ==========================================================
+   SERVER-SIDE METER READINGS COMPLETENESS GUARD
 
+   Applies to:
+       46 -> 47 : Occupancy
+       59 -> 60 : Exit
+
+   Must run before INSERT INTO Housing.BuildingAction.
+
+   No changes to meter pricing or bill calculations.
+   ========================================================== */
+
+DECLARE
+      @QA_StageType INT
+    , @QA_StageActionID BIGINT
+    , @QA_ResidentID BIGINT
+    , @QA_GeneralNo BIGINT
+    , @QA_BuildingID BIGINT
+    , @QA_IdaraID INT
+    , @QA_EffectiveDate DATE
+    , @QA_ExpectedReadType INT
+    , @QA_ExpectedBillType INT
+    , @QA_LockResult INT
+    , @QA_LockResource NVARCHAR(255);
+
+
+-- 1. حجز العملية لمنع اعتمادين متزامنين.
+
+IF @ActionID IS NULL OR @IdaraID_INT IS NULL
+BEGIN
+    THROW 50001,
+        N'بيانات نطاق اعتماد قراءات العدادات غير صحيحة.',
+        1;
+END;
+
+SET @QA_LockResource =
+    CONCAT(
+        N'ApproveMeterRead:',
+        @IdaraID_INT,
+        N':',
+        @ActionID
+    );
+
+EXEC @QA_LockResult = sys.sp_getapplock
+      @Resource    = @QA_LockResource
+    , @LockMode    = N'Exclusive'
+    , @LockOwner   = N'Transaction'
+    , @LockTimeout = 15000;
+
+IF @QA_LockResult < 0
+BEGIN
+    THROW 50001,
+        N'تعذر حجز عملية اعتماد قراءات العدادات.',
+        1;
+END;
+
+
+-- 2. قراءة بيانات الدورة الحالية من الخادم.
+
+SELECT
+      @QA_StageType = w.LastActionTypeID
+    , @QA_StageActionID =
+        TRY_CONVERT(BIGINT, w.LastActionID)
+    , @QA_ResidentID =
+        TRY_CONVERT(BIGINT, w.residentInfoID)
+    , @QA_GeneralNo =
+        TRY_CONVERT(BIGINT, w.GeneralNo)
+    , @QA_BuildingID =
+        TRY_CONVERT(BIGINT, w.buildingDetailsID)
+    , @QA_IdaraID =
+        TRY_CONVERT(INT, w.IdaraId)
+    ,@QA_EffectiveDate =
+    CASE
+        WHEN w.LastActionTypeID = 59
+            THEN TRY_CONVERT(DATE, w.ExitDate)
+
+        WHEN w.LastActionTypeID = 46
+            THEN COALESCE(
+                TRY_CONVERT(DATE, w.LastActionDate),
+                (
+                    SELECT CAST(
+                        COALESCE(a.buildingActionDate, a.entryDate)
+                        AS DATE
+                    )
+                    FROM Housing.BuildingAction a
+                    WHERE a.buildingActionID =
+                          TRY_CONVERT(BIGINT, w.LastActionID)
+                      AND a.buildingActionTypeID_FK = 46
+                      AND a.buildingActionActive = 1
+                      AND a.residentInfoID_FK =
+                          TRY_CONVERT(BIGINT, w.residentInfoID)
+                      AND a.generalNo_FK =
+                          TRY_CONVERT(BIGINT, w.GeneralNo)
+                      AND a.buildingDetailsID_FK =
+                          TRY_CONVERT(BIGINT, w.buildingDetailsID)
+                      AND a.IdaraId_FK =
+                          TRY_CONVERT(INT, w.IdaraId)
+                )
+            )
+
+        ELSE TRY_CONVERT(DATE, w.LastActionDate)
+    END
+FROM Housing.V_WaitingList w
+WHERE w.ActionID = @ActionID;
+
+
+-- 3. التحقق من المرحلة والمستفيد والمسكن والإدارة.
+
+IF
+       @QA_StageType IS NULL
+    OR @QA_StageType NOT IN (46, 59)
+    OR @QA_StageActionID IS NULL
+    OR @QA_ResidentID IS NULL
+    OR @QA_GeneralNo IS NULL
+    OR @QA_BuildingID IS NULL
+    OR @QA_IdaraID IS NULL
+    OR @QA_EffectiveDate IS NULL
+
+    OR TRY_CONVERT(BIGINT, @residentInfoID) IS NULL
+    OR TRY_CONVERT(BIGINT, @GeneralNo) IS NULL
+    OR TRY_CONVERT(BIGINT, @buildingDetailsID) IS NULL
+    OR TRY_CONVERT(BIGINT, @LastActionID) IS NULL
+
+    OR @QA_ResidentID <> TRY_CONVERT(BIGINT, @residentInfoID)
+    OR @QA_GeneralNo <> TRY_CONVERT(BIGINT, @GeneralNo)
+    OR @QA_BuildingID <> TRY_CONVERT(BIGINT, @buildingDetailsID)
+    OR @QA_IdaraID <> @IdaraID_INT
+    OR @QA_StageActionID <> TRY_CONVERT(BIGINT, @LastActionID)
+
+    OR TRY_CONVERT(INT, @buildingActionRoot) IS NULL
+    OR (
+        @QA_StageType = 59
+        AND TRY_CONVERT(INT, @buildingActionRoot) <> 2
+    )
+    OR (
+        @QA_StageType = 46
+        AND TRY_CONVERT(INT, @buildingActionRoot) <> 1
+    )
+BEGIN
+    THROW 50001,
+        N'بيانات طلب اعتماد القراءات لا تطابق المرحلة الحالية.',
+        1;
+END;
+
+
+-- 4. تحديد نوع القراءة والفاتورة حسب العملية.
+
+SET @QA_ExpectedReadType =
+    CASE
+        WHEN @QA_StageType = 59 THEN 3
+        ELSE 1
+    END;
+
+SET @QA_ExpectedBillType =
+    CASE
+        WHEN @QA_StageType = 59 THEN 3
+        WHEN @QA_StageType = 46 THEN 1
+    END;
+
+
+-- 5. حصر العدادات المفوترة المؤهلة في تاريخ العملية.
+
+DECLARE @QA_EligibleMeters TABLE
+(
+      MeterID BIGINT NOT NULL PRIMARY KEY
+    , ServiceTypeID INT NOT NULL
+);
+
+INSERT INTO @QA_EligibleMeters
+(
+    MeterID,
+    ServiceTypeID
+)
+SELECT DISTINCT
+      m.meterID
+    , mt.meterServiceTypeID_FK
+FROM Housing.MeterForBuilding l WITH (UPDLOCK, HOLDLOCK)
+
+INNER JOIN Housing.Meter m
+    ON m.meterID = l.meterID_FK
+
+INNER JOIN Housing.MeterType mt
+    ON mt.meterTypeID = m.meterTypeID_FK
+
+WHERE l.buildingDetailsID_FK = @QA_BuildingID
+  AND l.IdaraID_FK = @QA_IdaraID
+  AND l.meterForBuildingActive = 1
+
+  AND (
+        l.meterForBuildingStartDate IS NULL
+        OR CAST(l.meterForBuildingStartDate AS DATE)
+           <= @QA_EffectiveDate
+      )
+  AND (
+        l.meterForBuildingEndDate IS NULL
+        OR CAST(l.meterForBuildingEndDate AS DATE)
+           >= @QA_EffectiveDate
+      )
+
+  AND m.meterActive = 1
+  AND (
+        m.meterStartDate IS NULL
+        OR CAST(m.meterStartDate AS DATE)
+           <= @QA_EffectiveDate
+      )
+  AND (
+        m.meterEndDate IS NULL
+        OR CAST(m.meterEndDate AS DATE)
+           >= @QA_EffectiveDate
+      )
+
+  AND mt.meterTypeActive = 1
+  AND mt.IdaraId_FK = @QA_IdaraID
+
+  -- العدادات التي تعتمد على قراءة استهلاك.
+  AND mt.MeterCalculateTypeID_FK = 1
+
+  AND (
+        mt.meterTypeStartDate IS NULL
+        OR CAST(mt.meterTypeStartDate AS DATE)
+           <= @QA_EffectiveDate
+      )
+  AND (
+        mt.meterTypeEndDate IS NULL
+        OR CAST(mt.meterTypeEndDate AS DATE)
+           >= @QA_EffectiveDate
+      );
+
+
+-- 6. يجب وجود عدادات مؤهلة لهذه المرحلة.
+
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM @QA_EligibleMeters
+)
+BEGIN
+    THROW 50001,
+        N'لا توجد عدادات مفوترة مؤهلة للاعتماد في هذه الدورة.',
+        1;
+END;
+
+
+-- 7. منع الاعتماد إذا كانت قراءة أو فاتورة أي عداد ناقصة.
+
+IF EXISTS
+(
+    SELECT 1
+    FROM @QA_EligibleMeters e
+
+    OUTER APPLY
+    (
+        SELECT
+              COUNT(DISTINCT r.meterReadID) AS ReadCount
+            , COUNT(DISTINCT b.BillsID) AS BillCount
+
+        FROM Housing.MeterRead r
+
+        LEFT JOIN Housing.Bills b
+            ON b.meterReadID = r.meterReadID
+           AND b.meterID = e.MeterID
+           AND b.BillActive = 1
+           AND b.BillTypeID_FK = @QA_ExpectedBillType
+           AND b.meterServiceTypeID = e.ServiceTypeID
+           AND
+(
+    (
+        @QA_StageType = 59
+        AND b.residentInfoID_FK = @QA_ResidentID
+        AND b.generalNo_FK = @QA_GeneralNo
+    )
+    OR
+    (
+        @QA_StageType = 46
+        AND b.residentInfoID_FK IS NULL
+        AND b.generalNo_FK IS NULL
+    )
+)
+           AND b.buildingDetailsID = @QA_BuildingID
+           AND b.idaraID_FK = @QA_IdaraID
+           AND b.BillChargeTypeID_FK IN (2, 3, 4)
+
+        WHERE r.meterID_FK = e.MeterID
+          AND r.meterReadActive = 1
+          AND r.meterReadTypeID_FK = @QA_ExpectedReadType
+
+          -- القراءة يجب أن تخص المرحلة الحالية.
+          AND r.buildingActionID_FK = @QA_StageActionID
+
+          AND r.residentInfoID_FK = @QA_ResidentID
+          AND r.generalNo_FK = @QA_GeneralNo
+          AND r.buildingDetailsID = @QA_BuildingID
+          AND r.IdaraID_FK = @QA_IdaraID
+
+    ) coverage
+
+    WHERE coverage.ReadCount <> 1
+       OR coverage.BillCount <> 1
+)
+BEGIN
+    THROW 50001,
+        N'لا يمكن اعتماد القراءات؛ توجد عدادات مفوترة دون قراءة وفاتورة صحيحتين لهذه الدورة.',
+        1;
+END;
+
+
+-- 8. التأكد من أن القراءة والفاتورة المرسلتين للاعتماد
+--    تخصان الدورة الحالية وليستا من دورة قديمة.
+
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM @QA_EligibleMeters e
+
+    INNER JOIN Housing.MeterRead r
+        ON r.meterID_FK = e.MeterID
+       AND r.meterReadID = TRY_CONVERT(BIGINT, @meterReadID)
+       AND r.meterReadActive = 1
+       AND r.meterReadTypeID_FK = @QA_ExpectedReadType
+       AND r.buildingActionID_FK = @QA_StageActionID
+       AND r.residentInfoID_FK = @QA_ResidentID
+       AND r.generalNo_FK = @QA_GeneralNo
+       AND r.buildingDetailsID = @QA_BuildingID
+       AND r.IdaraID_FK = @QA_IdaraID
+
+    INNER JOIN Housing.Bills b
+        ON b.meterReadID = r.meterReadID
+       AND b.BillsID = TRY_CONVERT(BIGINT, @BillsID)
+       AND b.meterID = e.MeterID
+       AND b.BillActive = 1
+       AND b.BillTypeID_FK = @QA_ExpectedBillType
+       AND b.meterServiceTypeID = e.ServiceTypeID
+       AND
+(
+    (
+        @QA_StageType = 59
+        AND b.residentInfoID_FK = @QA_ResidentID
+        AND b.generalNo_FK = @QA_GeneralNo
+    )
+    OR
+    (
+        @QA_StageType = 46
+        AND b.residentInfoID_FK IS NULL
+        AND b.generalNo_FK IS NULL
+    )
+)
+AND b.buildingDetailsID = @QA_BuildingID
+       AND b.idaraID_FK = @QA_IdaraID
+)
+BEGIN
+    THROW 50001,
+        N'قراءة أو فاتورة التأكيد غير مرتبطة بدورة الاعتماد الحالية.',
+        1;
+END;
+
+/* END SERVER-SIDE COMPLETENESS GUARD */
 
                 
                       INSERT INTO  Housing.BuildingAction
@@ -2702,7 +3221,8 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
            
           
             
-
+            IF @tc = 0
+    COMMIT TRANSACTION;
             SELECT 1 AS IsSuccessful, N'تم اعتماد القراءات بنجاح' AS Message_;
             RETURN;
         END
@@ -2728,3 +3248,6 @@ FROM Housing.CalculteElectrictyBills_ByNewReadValue_ForInsert(@meterID, @NewMete
         ;THROW;
     END CATCH
 END
+
+GO
+

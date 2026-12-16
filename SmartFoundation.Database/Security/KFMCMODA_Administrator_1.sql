@@ -1,7 +1,7 @@
-﻿CREATE LOGIN [KFMCMODA\Administrator]
-    FROM WINDOWS WITH DEFAULT_LANGUAGE = [us_english];
+﻿CREATE USER [KFMCMODA\Administrator] FOR LOGIN [KFMCMODA\Administrator];
+
+
 
 
 GO
-ALTER LOGIN [KFMCMODA\Administrator] DISABLE;
 

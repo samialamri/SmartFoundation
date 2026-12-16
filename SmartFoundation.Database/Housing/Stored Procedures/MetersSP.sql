@@ -1,6 +1,4 @@
-﻿
-
-CREATE PROCEDURE [Housing].[MetersSP] 
+CREATE   PROCEDURE [Housing].[MetersSP] 
 (
       @Action                                     NVARCHAR(100) = NULL
      ,@meterID                                    NVARCHAR(100)   = NULL
@@ -26,6 +24,9 @@ CREATE PROCEDURE [Housing].[MetersSP]
      ,@buildingDetailsID_FK                       NVARCHAR(100)   = NULL
      ,@meterForBuildingID                         NVARCHAR(100)   = NULL
      ,@buildingDetailsNo1                         NVARCHAR(100)   = NULL
+     ,@MeterCalculateTypeID                       NVARCHAR(100)   = NULL
+     ,@MeterTypeFixedAmount                       NVARCHAR(100)   = NULL
+     ,@AbnormalReadConfirmed                      NVARCHAR(10)    = NULL
      ,@IdaraId_FK                                 NVARCHAR(100)   = NULL
      ,@entryData                                  NVARCHAR(100)   = NULL
      ,@hostName                                   NVARCHAR(100)   = NULL
@@ -46,7 +47,22 @@ BEGIN
         , @Identity_Insert2 BIGINT = NULL
         , @Identity_Update BIGINT = NULL
         , @Identity_Update1 BIGINT = NULL
-        , @Identity_Update2 BIGINT = NULL;
+        , @Identity_Update2 BIGINT = NULL
+        , @LinkedServiceTypeID INT = NULL
+        , @LinkedServiceStartDate DATETIME = NULL
+        , @UnlinkBillPeriodID INT = NULL
+        , @UnlinkBillFromDate DATE = NULL
+        , @UnlinkBillToDate DATE = NULL
+        , @UnlinkBillYear INT = NULL
+        , @UnlinkBillMonth INT = NULL
+        , @LastBilledPeriodEndDate DATE = NULL
+        , @MinimumUnlinkDate DATE = NULL
+        , @UnlinkValidationMessage NVARCHAR(2048) = NULL
+        , @LinkEffectiveDate DATE = NULL
+        , @ActiveServicePeriodID INT = NULL
+        , @ActiveServicePeriodStartDate DATE = NULL
+        , @LastClosedServicePeriodEndDate DATE = NULL
+        , @LinkValidationMessage NVARCHAR(2048) = NULL;
 
     -- تحويلات رقمية آمنة
    DECLARE @IdaraID_INT INT = TRY_CONVERT(INT, NULLIF(LTRIM(RTRIM(@idaraID_FK)), ''));
@@ -113,6 +129,7 @@ BEGIN
                  ,[meterMaxRead]
                  ,[meterTypeStartDate]
                  ,[meterTypeEndDate]
+                 ,[MeterCalculateTypeID_FK]
                  ,[meterTypeActive]
                  ,[IdaraId_FK]
                  ,[entryDate]
@@ -129,9 +146,10 @@ BEGIN
                 , @meterMaxRead
                 , @meterTypeStartDate
                 , @meterTypeEndDate
+                , @MeterCalculateTypeID
                 , 1
                 , @IdaraID_INT
-                , GETDATE()
+                , convert(nvarchar(10),Getdate(),23)
                 , @entryData
                 , @hostName
             );
@@ -141,6 +159,10 @@ BEGIN
             BEGIN
                 ;THROW 50002, N'حصل خطأ في اضافة نوع العداد - MeterType', 1; -- برمجي
             END
+
+            if(@MeterCalculateTypeID = 1)
+
+            begin
 
                 INSERT INTO  Housing.MeterServicePrice
                 (
@@ -171,7 +193,51 @@ BEGIN
                     ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
                 END
 
+            END
 
+
+            if(@MeterCalculateTypeID = 2)
+
+            begin
+
+                IF TRY_CONVERT(DECIMAL(18,2), @MeterTypeFixedAmount) IS NULL
+                   OR TRY_CONVERT(DECIMAL(18,2), @MeterTypeFixedAmount) <= 0
+                BEGIN
+                    ;THROW 50001, N'يجب إدخال سعر ثابت أكبر من صفر لنوع العداد الثابت', 1;
+                END;
+
+                INSERT INTO  [Housing].[MeterTypeFixedAmount]
+                (
+                      [MeterTypeID_FK]
+                     ,[FixedAmount]
+                     ,[MeterTypeFixedAmountStartDate]
+                     ,[MeterTypeFixedAmountEndDate]
+                     ,[MeterTypeFixedAmountActive]
+                     ,[idaraID_FK]
+                     ,[entryDate]
+                     ,[entryData]
+                     ,[hostName]
+                     
+                )
+                VALUES
+                (
+                      @Identity_Insert
+                    , @MeterTypeFixedAmount
+                    , @meterTypeStartDate
+                    , @meterTypeEndDate
+                    , 1
+                    , @IdaraId_FK
+                    , GETDATE()
+                    , @entryData
+                    , @hostName
+                );
+
+                IF @@ROWCOUNT <= 0
+                BEGIN
+                    ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
+                END
+
+            END
 
             SET @NewID = @Identity_Insert;
 
@@ -185,10 +251,15 @@ BEGIN
                 + N',"meterMaxRead": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterMaxRead), '') + N'"'
                 + N',"meterTypeStartDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeStartDate), '') + N'"'
                 + N',"meterTypeEndDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeEndDate), '') + N'"'
+                + N',"MeterCalculateTypeID": "' + ISNULL(CONVERT(NVARCHAR(MAX), @MeterCalculateTypeID), '') + N'"'
                 + N',"meterTypeActive": 1"' + N'"'
                 + N',"meterServicePriceStartDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeStartDate), '') + N'"'
                 + N',"meterServicePriceEndDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeEndDate), '') + N'"'
                 + N',"meterServicePrice": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterServicePrice), '') + N'"'
+
+                + N',"MeterTypeFixedAmountStartDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeStartDate), '') + N'"'
+                + N',"MeterTypeFixedAmountEndDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterTypeEndDate), '') + N'"'
+                + N',"FixedAmount": "' + ISNULL(CONVERT(NVARCHAR(MAX), @MeterTypeFixedAmount), '') + N'"'
                 + N',"IdaraId_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @IdaraID_INT), '') + N'"'
                 + N',"entryData": "' + ISNULL(CONVERT(NVARCHAR(MAX), @entryData), '') + N'"'
                 + N',"hostName": "' + ISNULL(CONVERT(NVARCHAR(MAX), @hostName), '') + N'"'
@@ -239,16 +310,37 @@ BEGIN
                     ;THROW 50001, N'رمز نوع العداد مطلوب', 1;
                 END
 
-                update Housing.MeterType
-                set meterTypeActive = 0
-                where meterTypeID = @meterTypeID_FK
+                --update Housing.MeterType
+                --set meterTypeActive = 0
+                --where meterTypeID = @meterTypeID_FK
+
+
+                UPDATE Housing.MeterType
+                SET
+                      meterServiceTypeID_FK      = COALESCE(@meterServiceTypeID, meterServiceTypeID_FK)
+                    , meterTypeName_A            = COALESCE(NULLIF(@meterTypeName_A, ''), meterTypeName_A)
+                    , meterTypeName_E            = COALESCE(NULLIF(@meterTypeName_E, ''), meterTypeName_E)
+                    , meterTypeDescription       = COALESCE(NULLIF(@meterTypeDescription, ''), meterTypeDescription)
+                    , meterTypeConversionFactor  = COALESCE(@meterTypeConversionFactor, meterTypeConversionFactor)
+                    , meterMaxRead               = COALESCE(@meterMaxRead, meterMaxRead)
+                    , meterTypeStartDate         = COALESCE(@meterTypeStartDate, meterTypeStartDate)
+                    , meterTypeEndDate           = COALESCE(@meterTypeEndDate, meterTypeEndDate)
+                    , meterTypeActive            = COALESCE(1, meterTypeActive)
+                    , MeterCalculateTypeID_FK    = COALESCE(@MeterCalculateTypeID, MeterCalculateTypeID_FK)
+                    , IdaraId_FK                 = COALESCE(@IdaraID_INT, IdaraId_FK)
+                    , UpdatedDate                = isnull(UpdatedDate,'')+N','+convert(nvarchar(10),Getdate(),23)
+                    , UpdatedBy                  = isnull(UpdatedBy,'')+N','+@entryData
+                    
+                WHERE meterTypeID = @meterTypeID_FK;
 
 
                  IF @@ROWCOUNT <= 0
                 BEGIN
                     ;THROW 50003, N'حصل خطأ في تعديل نوع العداد - MeterType', 1; -- برمجي
                 END
+                if(@MeterCalculateTypeID = 1)
 
+            begin
                  update Housing.MeterServicePrice
                 set meterServicePriceActive = 0
                 where meterTypeID_FK = @meterTypeID_FK
@@ -259,46 +351,7 @@ BEGIN
                     ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
                 END
 
-            INSERT INTO  Housing.MeterType
-            (
-                  [meterServiceTypeID_FK]
-                 ,[meterTypeName_A]
-                 ,[meterTypeName_E]
-                 ,[meterTypeDescription]
-                 ,[meterTypeConversionFactor]
-                 ,[meterMaxRead]
-                 ,[meterTypeStartDate]
-                 ,[meterTypeEndDate]
-                 ,[meterTypeActive]
-                 ,[IdaraId_FK]
-                 ,[entryDate]
-                 ,[entryData]
-                 ,[hostName]
-            )
-            VALUES
-            (
-                  @meterServiceTypeID
-                , @meterTypeName_A
-                , @meterTypeName_E
-                , @meterTypeDescription
-                , @meterTypeConversionFactor
-                , @meterMaxRead
-                , @meterTypeStartDate
-                , @meterTypeEndDate
-                , 1
-                , @IdaraID_INT
-                , GETDATE()
-                , @entryData
-                , @hostName
-            );
-
-            SET @Identity_Insert = SCOPE_IDENTITY();
-            IF @Identity_Insert IS NULL OR @Identity_Insert <= 0
-            BEGIN
-                ;THROW 50002, N'حصل خطأ في تعديل نوع العداد - MeterType', 1; -- برمجي
-            END
-
-                INSERT INTO  Housing.MeterServicePrice
+                 INSERT INTO  Housing.MeterServicePrice
                 (
                       [meterTypeID_FK]
                      ,[meterServicePriceStartDate]
@@ -312,7 +365,7 @@ BEGIN
                 )
                 VALUES
                 (
-                      @Identity_Insert
+                      @meterTypeID_FK
                     , @meterTypeStartDate
                     , @meterTypeEndDate
                     , @meterServicePrice
@@ -324,12 +377,72 @@ BEGIN
 
                 IF @@ROWCOUNT <= 0
                 BEGIN
-                    ;THROW 50003, N'حصل خطأ في تعديل نوع العداد - ResidentDetails', 1; -- برمجي
+                    ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
                 END
 
 
+                END
 
-            SET @NewID = @Identity_Insert;
+                 if(@MeterCalculateTypeID = 2)
+
+            begin
+                IF TRY_CONVERT(DECIMAL(18,2), @MeterTypeFixedAmount) IS NULL
+                   OR TRY_CONVERT(DECIMAL(18,2), @MeterTypeFixedAmount) <= 0
+                BEGIN
+                    ;THROW 50001, N'يجب إدخال سعر ثابت أكبر من صفر لنوع العداد الثابت', 1;
+                END;
+
+                 update Housing.MeterTypeFixedAmount
+                set MeterTypeFixedAmountActive = 0,
+                    MeterTypeFixedAmountEndDate = DATEADD(DAY, -1, CAST(GETDATE() AS date))
+                where meterTypeID_FK = @meterTypeID_FK
+                  AND idaraID_FK = @IdaraID_INT
+                  AND MeterTypeFixedAmountActive = 1
+
+
+                 IF @@ROWCOUNT <= 0
+                BEGIN
+                    ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
+                END
+
+
+                 INSERT INTO  [Housing].[MeterTypeFixedAmount]
+                (
+                      [MeterTypeID_FK]
+                     ,[FixedAmount]
+                     ,[MeterTypeFixedAmountStartDate]
+                     ,[MeterTypeFixedAmountEndDate]
+                     ,[MeterTypeFixedAmountActive]
+                     ,[idaraID_FK]
+                     ,[entryDate]
+                     ,[entryData]
+                     ,[hostName]
+                     
+                )
+                VALUES
+                (
+                      @meterTypeID_FK
+                    , @MeterTypeFixedAmount
+                    , CAST(GETDATE() AS date)
+                    , NULL
+                    , 1
+                    , @IdaraId_FK
+                    , GETDATE()
+                    , @entryData
+                    , @hostName
+                );
+
+                IF @@ROWCOUNT <= 0
+                BEGIN
+                    ;THROW 50003, N'حصل خطأ في اضافة نوع العداد - MeterServicePrice', 1; -- برمجي
+                END
+
+                END
+
+            
+
+
+            SET @NewID = @meterTypeID_FK;
 
             SET @Note = N'{'
                 + N'"meterTypeID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @NewID), '') + N'"'
@@ -362,11 +475,12 @@ BEGIN
             VALUES
             (
                   N'[Housing].[MeterType],[Housing].[MeterServicePrice]'
-                , N'INSERTNEWMETERTYPE'
+                , N'UPDATENEWMETERTYPE'
                 , ISNULL(@NewID, 0)
                 , @entryData
                 , @Note
             );
+
 
             SELECT 1 AS IsSuccessful, N'تم تعديل نوع العداد بنجاح' AS Message_;
             RETURN;
@@ -420,6 +534,9 @@ BEGIN
                     ;THROW 50003, N'حصل خطأ في حذف نوع العداد - MeterType', 1; -- برمجي
                 END
 
+                if(@MeterCalculateTypeID = 1)
+                begin
+
                  update Housing.MeterServicePrice
                 set meterServicePriceActive = 0,meterServicePriceEndDate = GETDATE()
                 where meterTypeID_FK = @meterTypeID_FK
@@ -430,8 +547,22 @@ BEGIN
                     ;THROW 50003, N'حصل خطأ في حذف نوع العداد - MeterServicePrice', 1; -- برمجي
                 END
 
-           
+                END
 
+
+                 if(@MeterCalculateTypeID = 2)
+                begin
+                 update Housing.MeterTypeFixedAmount
+                set MeterTypeFixedAmountActive = 0,MeterTypeFixedAmountEndDate = CAST(GETDATE() AS date)
+                where meterTypeID_FK = @meterTypeID_FK
+                  AND idaraID_FK = @IdaraID_INT
+                  AND MeterTypeFixedAmountActive = 1
+
+             IF @@ROWCOUNT <= 0
+                BEGIN
+                    ;THROW 50003, N'حصل خطأ في حذف نوع العداد - MeterTypeFixedAmount', 1; -- برمجي
+                END
+                END
 
             SET @NewID = @meterTypeID_FK;
 
@@ -746,11 +877,14 @@ BEGIN
                      INNER JOIN x ON x.meterReadID = mr.meterReadID;
                  END
 
-
+                 if(@MeterCalculateTypeID = 1)
+                 Begin
                 IF @@ROWCOUNT <= 0
                 BEGIN
                     ;THROW 50003, N'حصل خطأ في تحديث  العداد - MeterRead', 1; -- برمجي
                 END
+                END
+                 
 
              declare @Note12 nvarchar(max)
              SET @Note12 = N'{'
@@ -922,6 +1056,68 @@ BEGIN
         ;THROW 50001, N'العداد غير موجود', 1;
     END
 
+    SELECT @LinkedServiceTypeID = meterType.meterServiceTypeID_FK
+    FROM Housing.Meter meter
+    INNER JOIN Housing.MeterType meterType
+        ON meterType.meterTypeID = meter.meterTypeID_FK
+    WHERE meter.meterID = @meterID;
+
+    IF @LinkedServiceTypeID IS NULL
+        THROW 50001, N'تعذر تحديد نوع خدمة العداد', 1;
+
+    SET @LinkEffectiveDate = TRY_CONVERT(date, NULLIF(LTRIM(RTRIM(@meterStartDate)), N''));
+
+    IF @LinkEffectiveDate IS NULL
+        THROW 50001, N'تاريخ بداية ربط العداد مطلوب أو غير صحيح', 1;
+
+    IF @LinkEffectiveDate > CONVERT(date, GETDATE())
+        THROW 50001, N'لا يمكن أن يكون تاريخ بداية الربط في المستقبل', 1;
+
+    /* أحدث فترة نشطة لنفس الإدارة ولنفس نوع خدمة العداد. */
+    SELECT TOP (1)
+          @ActiveServicePeriodID = period.billPeriodID
+        , @ActiveServicePeriodStartDate = CONVERT(date, period.billPeriodStartDate)
+    FROM Housing.BillPeriod period
+    INNER JOIN Housing.BillPeriodType periodType
+        ON periodType.billPeriodTypeID = period.billPeriodTypeID_FK
+    WHERE period.IdaraId_FK = @IdaraID_INT
+      AND period.billPeriodActive = 1
+      AND periodType.meterServiceTypeID_FK = @LinkedServiceTypeID
+    ORDER BY period.billPeriodStartDate DESC, period.billPeriodID DESC;
+
+    IF @ActiveServicePeriodID IS NOT NULL
+       AND @LinkEffectiveDate < @ActiveServicePeriodStartDate
+    BEGIN
+        SET @LinkValidationMessage = N'لا يمكن أن يكون تاريخ بداية الربط قبل بداية آخر فترة نشطة لنفس الخدمة '
+            + CONVERT(nvarchar(10), @ActiveServicePeriodStartDate, 105);
+        THROW 50001, @LinkValidationMessage, 1;
+    END;
+
+    /* عند عدم وجود فترة نشطة يجب أن يبدأ الربط بعد نهاية آخر فترة مغلقة لنفس الخدمة. */
+    IF @ActiveServicePeriodID IS NULL
+    BEGIN
+        SELECT TOP (1)
+            @LastClosedServicePeriodEndDate = CONVERT(date, period.billPeriodEndDate)
+        FROM Housing.BillPeriod period
+        INNER JOIN Housing.BillPeriodType periodType
+            ON periodType.billPeriodTypeID = period.billPeriodTypeID_FK
+        WHERE period.IdaraId_FK = @IdaraID_INT
+          AND period.billPeriodActive = 0
+          AND periodType.meterServiceTypeID_FK = @LinkedServiceTypeID
+          AND period.billPeriodEndDate IS NOT NULL
+        ORDER BY period.billPeriodEndDate DESC, period.billPeriodID DESC;
+
+        IF @LastClosedServicePeriodEndDate IS NOT NULL
+           AND @LinkEffectiveDate <= @LastClosedServicePeriodEndDate
+        BEGIN
+            SET @LinkValidationMessage = N'لا يمكن أن يكون تاريخ بداية الربط قبل '
+                + CONVERT(nvarchar(10), DATEADD(DAY, 1, @LastClosedServicePeriodEndDate), 105)
+                + N'؛ لأن آخر فترة مغلقة لنفس الخدمة تنتهي في '
+                + CONVERT(nvarchar(10), @LastClosedServicePeriodEndDate, 105);
+            THROW 50001, @LinkValidationMessage, 1;
+        END;
+    END;
+
       -- تأكد موجود
    
      INSERT INTO  Housing.MeterForBuilding
@@ -940,7 +1136,7 @@ BEGIN
             (
                   @meterID
                 , @buildingDetailsID_FK
-                , GETDATE()
+                , @LinkEffectiveDate
                 , @Notes
                 , 1
                 , @IdaraID_INT
@@ -956,6 +1152,32 @@ BEGIN
             BEGIN
                 ;THROW 50002, N'حصل خطأ في اضافة  العداد - MeterForBuilding', 1; -- برمجي
             END
+
+            /* ربط العداد يعني أن الخدمة متوفرة في المبنى، وتستمر بعد فك الربط. */
+            IF @LinkedServiceTypeID IS NOT NULL
+               AND NOT EXISTS
+               (
+                   SELECT 1
+                   FROM Housing.BuildingDetailsMeterServices buildingService
+                   WHERE buildingService.BuildingDetailsID_FK = @buildingDetailsID_FK
+                     AND buildingService.MeterServicesTypeID_FK = @LinkedServiceTypeID
+                     AND buildingService.IdaraId_FK = @IdaraID_INT
+                     AND buildingService.BuildingDetailsMeterServicesActive = 1
+               )
+            BEGIN
+                INSERT Housing.BuildingDetailsMeterServices
+                (
+                      BuildingDetailsID_FK, MeterServicesTypeID_FK
+                    , BuildingDetailsMeterServicesStartDate, BuildingDetailsMeterServicesActive
+                    , IdaraId_FK, entryDate, entryData, hostName
+                )
+                VALUES
+                (
+                      @buildingDetailsID_FK, @LinkedServiceTypeID
+                    , @LinkEffectiveDate, 1
+                    , @IdaraID_INT, GETDATE(), @entryData, @hostName
+                );
+            END;
 
 
              INSERT INTO  Housing.MeterRead
@@ -978,10 +1200,10 @@ BEGIN
                 (
                       5
                     , @meterID
-                    , 1
+                    , COALESCE(@ActiveServicePeriodID, 1)
                     , @buildingDetailsID_FK
                     , @buildingDetailsNo 
-                    , GETDATE()
+                    , @LinkEffectiveDate
                     , @meterReadValue
                     , 1
                     , @IdaraId_FK
@@ -1002,7 +1224,7 @@ BEGIN
                 + N'"meterForBuildingID": "' + ISNULL(CONVERT(NVARCHAR(MAX), @Identity_Insert), '') + N'"'
                 + N',"meterID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterID), '') + N'"'
                 + N',"buildingDetailsID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @buildingDetailsID_FK), '') + N'"'
-                + N',"meterForBuildingStartDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), GETDATE()), '') + N'"'
+                + N',"meterForBuildingStartDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @LinkEffectiveDate), '') + N'"'
                 + N',"meterForBuildingDescription": "' + ISNULL(CONVERT(NVARCHAR(MAX), @Notes), '') + N'"'
                 + N',"meterForBuildingActive": 1"' + N'"'
                 + N',"IdaraId_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @IdaraID_INT), '') + N'"'
@@ -1011,8 +1233,8 @@ BEGIN
                 + N',"hostName": "' + ISNULL(CONVERT(NVARCHAR(MAX), @hostName), '') + N'"'
                 + N',"meterReadID": "' + ISNULL(CONVERT(NVARCHAR(MAX), @Identity_Insert1), '') + N'"'
                 + N',"meterReadTypeID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), '5'), '') + N'"'
-                + N',"billPeriodID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), '1'), '') + N'"'
-                + N',"dateOfRead": "' + ISNULL(CONVERT(NVARCHAR(MAX), GETDATE()), '') + N'"'
+                + N',"billPeriodID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), COALESCE(@ActiveServicePeriodID, 1)), '') + N'"'
+                + N',"dateOfRead": "' + ISNULL(CONVERT(NVARCHAR(MAX), @LinkEffectiveDate), '') + N'"'
                 + N',"meterReadValue": "' + ISNULL(CONVERT(NVARCHAR(MAX), @meterReadValue), '') + N'"'
                 + N',"meterReadActive": 1"' + N'"'
                 + N',"IdaraId_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @IdaraID_INT), '') + N'"'
@@ -1076,8 +1298,12 @@ BEGIN
         @meterID              = m.meterID_FK,
         @buildingDetailsID_FK  = m.buildingDetailsID_FK,
         @buildingDetailsNo1    = B.buildingDetailsNo,
-        @IdaraId_FK            = COALESCE(m.IdaraId_FK, @IdaraId_FK)
+        @IdaraId_FK            = COALESCE(m.IdaraId_FK, @IdaraId_FK),
+        @LinkedServiceStartDate = m.meterForBuildingStartDate,
+        @LinkedServiceTypeID    = meterType.meterServiceTypeID_FK
     FROM Housing.MeterForBuilding m
+    INNER JOIN Housing.Meter meter ON meter.meterID = m.meterID_FK
+    INNER JOIN Housing.MeterType meterType ON meterType.meterTypeID = meter.meterTypeID_FK
     INNER JOIN Housing.V_GetGeneralListForBuilding B ON B.buildingDetailsID = m.buildingDetailsID_FK
     WHERE m.meterForBuildingID = @meterForBuildingID;
 
@@ -1090,6 +1316,71 @@ BEGIN
     BEGIN
         ;THROW 50001, N'لم يتم العثور على رقم المبنى من ربط العداد', 1;
         END
+
+    SET @UnlinkBillToDate = TRY_CONVERT(date, NULLIF(LTRIM(RTRIM(@meterEndDate)), N''));
+
+    IF @UnlinkBillToDate IS NULL
+        THROW 50001, N'تاريخ إلغاء الربط مطلوب أو غير صحيح', 1;
+
+    IF @UnlinkBillToDate > CONVERT(date, GETDATE())
+        THROW 50001, N'لا يمكن أن يكون تاريخ إلغاء الربط في المستقبل', 1;
+
+    IF @LinkedServiceStartDate IS NOT NULL
+       AND @UnlinkBillToDate < CONVERT(date, @LinkedServiceStartDate)
+    BEGIN
+        SET @UnlinkValidationMessage = N'لا يمكن أن يكون تاريخ إلغاء الربط قبل تاريخ بداية الربط '
+            + CONVERT(nvarchar(10), CONVERT(date, @LinkedServiceStartDate), 105);
+        THROW 50001, @UnlinkValidationMessage, 1;
+    END;
+
+    /*
+       نعتمد نهاية الفترة المحاسبية لآخر فاتورة نشطة، وليس BillsToDate فقط؛
+       فقد تكون الفاتورة جزئية بينما الفترة المحاسبية تغطي الشهر كاملاً.
+    */
+    SELECT TOP (1)
+        @LastBilledPeriodEndDate = COALESCE
+        (
+            CONVERT(date, period.billPeriodEndDate),
+            CONVERT(date, bill.BillsToDate)
+        )
+    FROM Housing.Bills bill
+    INNER JOIN Housing.BillPeriod period
+        ON period.billPeriodID = bill.CurrentPeriodID
+    INNER JOIN Housing.BillPeriodType periodType
+        ON periodType.billPeriodTypeID = period.billPeriodTypeID_FK
+    WHERE bill.meterID = @meterID
+      AND bill.BillActive = 1
+      AND bill.meterServiceTypeID = @LinkedServiceTypeID
+      AND periodType.meterServiceTypeID_FK = @LinkedServiceTypeID
+      AND period.billPeriodEndDate IS NOT NULL
+    ORDER BY
+        CONVERT(date, period.billPeriodEndDate) DESC,
+        bill.BillsID DESC;
+
+    IF @LastBilledPeriodEndDate IS NOT NULL
+    BEGIN
+        SET @MinimumUnlinkDate = DATEADD(DAY, 1, @LastBilledPeriodEndDate);
+
+        IF @UnlinkBillToDate < @MinimumUnlinkDate
+        BEGIN
+            SET @UnlinkValidationMessage = N'لا يمكن أن يكون تاريخ إلغاء الربط قبل '
+                + CONVERT(nvarchar(10), @MinimumUnlinkDate, 105)
+                + N'؛ لأن آخر فترة فاتورة مرصودة تنتهي في '
+                + CONVERT(nvarchar(10), @LastBilledPeriodEndDate, 105);
+            THROW 50001, @UnlinkValidationMessage, 1;
+        END;
+    END;
+
+    IF EXISTS
+    (
+        SELECT 1
+        FROM Housing.MeterRead meterRead
+        WHERE meterRead.meterID_FK = @meterID
+          AND meterRead.meterReadActive = 1
+          AND CONVERT(date, ISNULL(meterRead.dateOfRead, meterRead.entryDate)) > @UnlinkBillToDate
+    )
+        THROW 50001, N'لا يمكن إلغاء الربط بهذا التاريخ لوجود قراءة عداد نشطة بتاريخ لاحق', 1;
+
     ------------------------------------------------------------
     -- Load occupant info (resident + general)
     ------------------------------------------------------------
@@ -1106,11 +1397,102 @@ BEGIN
     BEGIN
         ;THROW 50001, N'قراءة العداد مطلوبة', 1;
         END
+
+    /* دعم الروابط القديمة التي لم تكن تسجل خدمة المبنى عند ربط العداد. */
+    IF @LinkedServiceTypeID IS NOT NULL
+       AND NOT EXISTS
+       (
+           SELECT 1
+           FROM Housing.BuildingDetailsMeterServices buildingService
+           WHERE buildingService.BuildingDetailsID_FK = @buildingDetailsID_FK
+             AND buildingService.MeterServicesTypeID_FK = @LinkedServiceTypeID
+             AND buildingService.IdaraId_FK = TRY_CONVERT(INT, @IdaraId_FK)
+             AND buildingService.BuildingDetailsMeterServicesActive = 1
+       )
+    BEGIN
+        INSERT Housing.BuildingDetailsMeterServices
+        (
+              BuildingDetailsID_FK, MeterServicesTypeID_FK
+            , BuildingDetailsMeterServicesStartDate, BuildingDetailsMeterServicesActive
+            , IdaraId_FK, entryDate, entryData, hostName
+        )
+        VALUES
+        (
+              @buildingDetailsID_FK, @LinkedServiceTypeID
+            , COALESCE(@LinkedServiceStartDate, GETDATE()), 1
+            , TRY_CONVERT(INT, @IdaraId_FK), GETDATE(), @entryData, @hostName
+        );
+    END;
+
+    SET @UnlinkBillYear = YEAR(@UnlinkBillToDate);
+    SET @UnlinkBillMonth = MONTH(@UnlinkBillToDate);
+
+    EXEC Housing.GetOrCreateMonthlyBillPeriod
+          @IdaraID = @IdaraId_FK
+        , @MeterServiceTypeID = @LinkedServiceTypeID
+        , @Year = @UnlinkBillYear
+        , @Month = @UnlinkBillMonth
+        , @EntryData = @entryData
+        , @HostName = @hostName
+        , @BillPeriodID = @UnlinkBillPeriodID OUTPUT;
+
+    SELECT @UnlinkBillFromDate = DATEADD(DAY, 1, MAX(CONVERT(date, bill.BillsToDate)))
+    FROM Housing.Bills bill
+    WHERE bill.meterID = @meterID
+      AND bill.BillActive = 1
+      AND bill.BillsToDate IS NOT NULL
+      AND CONVERT(date, bill.BillsToDate) < @UnlinkBillToDate;
+
+    SET @UnlinkBillFromDate = COALESCE
+    (
+        @UnlinkBillFromDate,
+        CONVERT(date, @LinkedServiceStartDate),
+        @UnlinkBillToDate
+    );
+
+    IF @UnlinkBillFromDate > @UnlinkBillToDate
+        THROW 50001, N'لا توجد مدة جديدة مستحقة لإصدار الفاتورة الختامية', 1;
+
+    DECLARE @NewReadValue DECIMAL(18,2) = TRY_CONVERT(DECIMAL(18,2), NULLIF(LTRIM(RTRIM(@meterReadValue)), N''));
+    DECLARE @LastReadValue DECIMAL(18,2) = NULL;
+    DECLARE @AbnormalReadConfirmedBit BIT = CASE
+        WHEN LOWER(LTRIM(RTRIM(ISNULL(@AbnormalReadConfirmed, N'')))) IN (N'1', N'true', N'on', N'yes') THEN 1
+        ELSE 0 END;
+
+    IF @NewReadValue IS NULL OR @NewReadValue < 0
+    BEGIN
+        ;THROW 50001, N'قراءة العداد غير صحيحة', 1;
+    END
+
+    SELECT TOP (1) @LastReadValue = TRY_CONVERT(DECIMAL(18,2), mr.meterReadValue)
+    FROM Housing.MeterRead mr
+    WHERE mr.meterID_FK = @meterID
+      AND mr.meterReadActive = 1
+      AND CONVERT(date, ISNULL(mr.dateOfRead, mr.entryDate)) <= @UnlinkBillToDate
+    ORDER BY ISNULL(mr.dateOfRead, mr.entryDate) DESC, mr.meterReadID DESC;
+
+    IF @LastReadValue IS NOT NULL
+       AND @NewReadValue <= @LastReadValue
+       AND @AbnormalReadConfirmedBit = 0
+    BEGIN
+        ;THROW 50001, N'القراءة الجديدة أقل من أو مساوية للقراءة السابقة. يجب التحقق من الفاتورة المتوقعة وتأكيد صحة القراءة قبل إلغاء الربط.', 1;
+    END
+
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM Housing.CalculteElectrictyBills_ByNewReadValue(@meterID, @meterReadValue) preview
+        WHERE preview.TotalPrice IS NOT NULL
+    )
+    BEGIN
+        ;THROW 50001, N'تعذر حساب الفاتورة الختامية للعداد. يرجى التحقق من القراءة.', 1;
+    END
+
     INSERT INTO  Housing.MeterRead
     (
         meterReadTypeID_FK,
         meterID_FK,
-        billPeriodID_FK,     -- ⚠️ يفضّل لاحقاً تحسب CurrentPeriodID الحقيقي بدل (1)
+        billPeriodID_FK,     
         buildingDetailsID,
         buildingDetailsNo,
         residentInfoID_FK,
@@ -1127,12 +1509,12 @@ BEGIN
     (
         6,
         @meterID,
-        1,
+        @UnlinkBillPeriodID,
         @buildingDetailsID_FK,
         @buildingDetailsNo1,
         @residentInfoID_FK,
         @generalNo_FK,
-        GETDATE(),
+        @UnlinkBillToDate,
         @meterReadValue,
         1,
         @IdaraId_FK,
@@ -1168,12 +1550,13 @@ BEGIN
         meterSlideMinValue9, meterSlideMaxValue9, SlidePriceFactor9, PriceForSlide9,
         meterSlideMinValue10, meterSlideMaxValue10, SlidePriceFactor10, PriceForSlide10,
         PRICE, PRICETAX, meterServicePrice, meterServicePriceTAX, TotalPrice,
+        BillsFromDate, BillsToDate,
         BillActive, entryData, hostName, idaraID_FK
     )
     SELECT
         f.BillChargeTypeID_FK,
         4,
-        f.PerviosPeriodID, f.CurrentPeriodID, f.PeriodMonth, f.PeriodYear, f.CurrentPeriodTax,
+        f.PerviosPeriodID, @UnlinkBillPeriodID, MONTH(@UnlinkBillToDate), YEAR(@UnlinkBillToDate), f.CurrentPeriodTax,
         f.meterNo, f.meterID, f.meterName_A, f.meterName_E, f.meterDescription,
         f.buildingDetailsNo, f.buildingUtilityTypeID, f.buildingDetailsID,
         f.meterTypeID, f.meterServiceTypeID, f.meterReadID, f.generalNo_FK,f.residentInfoID_FK,
@@ -1189,6 +1572,7 @@ BEGIN
         f.meterSlideMinValue9, f.meterSlideMaxValue9, f.SlidePriceFactor9, f.PriceForSlide9,
         f.meterSlideMinValue10, f.meterSlideMaxValue10, f.SlidePriceFactor10, f.PriceForSlide10,
         f.PRICE, f.PRICETAX, f.meterServicePrice, f.meterServicePriceTAX, f.TotalPrice,
+        @UnlinkBillFromDate, @UnlinkBillToDate,
         1,
         @entryData,
         @hostName,
@@ -1207,12 +1591,17 @@ BEGIN
             AND b.BillActive = 1
       );
 
+    IF @@ROWCOUNT <= 0
+    BEGIN
+        ;THROW 50002, N'حصل خطأ في إصدار الفاتورة الختامية - Bills', 1;
+    END
+
     ------------------------------------------------------------
     -- Unlink AFTER read & bill
     ------------------------------------------------------------
     UPDATE Housing.MeterForBuilding
     SET
-        meterForBuildingEndDate = GETDATE(),
+        meterForBuildingEndDate = @UnlinkBillToDate,
         meterForBuildingActive  = 0,
         CanceledBy              = @entryData,
         CanceledDate            = GETDATE(),
@@ -1228,15 +1617,15 @@ BEGIN
     ------------------------------------------------------------
     SET @Note = N'{'
         + N'"meterForBuildingID":"'        + ISNULL(CONVERT(NVARCHAR(MAX), @meterForBuildingID), '') + N'"'
-        + N',"meterForBuildingEndDate":"'  + ISNULL(CONVERT(NVARCHAR(MAX), GETDATE()), '') + N'"'
+        + N',"meterForBuildingEndDate":"'  + ISNULL(CONVERT(NVARCHAR(MAX), @UnlinkBillToDate), '') + N'"'
         + N',"CanceledBy":"'               + ISNULL(CONVERT(NVARCHAR(MAX), @entryData), '') + N'"'
         + N',"CanceledDate":"'             + ISNULL(CONVERT(NVARCHAR(MAX), GETDATE()), '') + N'"'
         + N',"CanceledNote":"'             + ISNULL(CONVERT(NVARCHAR(MAX), @Notes), '') + N'"'
         + N',"meterForBuildingActive":0'
         + N',"meterReadID":"'              + ISNULL(CONVERT(NVARCHAR(MAX), @Identity_Insert1), '') + N'"'
         + N',"meterReadTypeID_FK":"6"'
-        + N',"billPeriodID_FK":"1"'
-        + N',"dateOfRead":"'               + ISNULL(CONVERT(NVARCHAR(MAX), GETDATE()), '') + N'"'
+        + N',"billPeriodID_FK":"'          + ISNULL(CONVERT(NVARCHAR(MAX), @UnlinkBillPeriodID), '') + N'"'
+        + N',"dateOfRead":"'               + ISNULL(CONVERT(NVARCHAR(MAX), @UnlinkBillToDate), '') + N'"'
         + N',"meterReadValue":"'           + ISNULL(CONVERT(NVARCHAR(MAX), @meterReadValue), '') + N'"'
         + N',"IdaraId_FK":"'               + ISNULL(CONVERT(NVARCHAR(MAX), @IdaraId_FK), '') + N'"'
         + N',"entryData":"'                + ISNULL(CONVERT(NVARCHAR(MAX), @entryData), '') + N'"'
@@ -1283,3 +1672,6 @@ END
         ;THROW;
     END CATCH
 END
+
+GO
+

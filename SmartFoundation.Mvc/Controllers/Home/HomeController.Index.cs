@@ -1,15 +1,8 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
-using SmartFoundation.Application.Services;
-using SmartFoundation.Mvc.Helpers;
 using SmartFoundation.Mvc.Models;
-using SmartFoundation.Mvc.Services.AiAssistant.Core;
-using SmartFoundation.Mvc.Services.Chart;
-using SmartFoundation.UI.ViewModels.SmartCharts;
 using SmartFoundation.UI.ViewModels.SmartPage;
-using SmartFoundation.UI.ViewModels.SmartTable;
 using System.Data;
-using System.Diagnostics;
 
 namespace SmartFoundation.Mvc.Controllers.Home
 {
@@ -28,86 +21,21 @@ namespace SmartFoundation.Mvc.Controllers.Home
                 return RedirectToAction("Index", "Login", new { logout = 4 });
             }
 
-            await GenerateMonthlyRentBillsAsync();
+            // احتفظنا بمشغل Home كخيار رجوع فقط. التشغيل الطبيعي أصبح من SQL Agent.
+            if (_configuration.GetValue<bool>("MonthlyBilling:RunFromHome"))
+            {
+                await GenerateMonthlyRentBillsAsync();
+            }
 
             ControllerName = nameof(Home);
             PageName = "Home";
 
-            var spParameters = new object?[] { "Home", IdaraId, usersId, HostName, usersId };
-
-            DataSet ds = await _mastersServies.GetDataLoadDataSetAsync(spParameters);
-            SplitDataSet(ds);
-
-            UserPermissionSessionHelper.SaveFromDataTable(HttpContext, dt2);
-            // 🔥 اختبار المساعد الذكي
-            var permissionMap = UserPermissionSessionHelper.Get(HttpContext);
-
-            _logger.LogInformation("Has AllMeterRead page? {Value}", permissionMap?.HasAccess("AllMeterRead") == true);
-            _logger.LogInformation("Has OPENMETERREADPERIOD? {Value}", permissionMap?.HasPermission("AllMeterRead", "OPENMETERREADPERIOD") == true);
-            _logger.LogInformation("Has READELECTRICITYMETER? {Value}", permissionMap?.HasPermission("AllMeterRead", "READELECTRICITYMETER") == true);
-
-            // ✅ قراءة أسماء الـ Charts من ChartTable
-            //var chartMethodNames = new List<string>();
-
-            //if (ChartTable != null && ChartTable.Rows.Count > 0)
-            //{
-            //    _logger.LogInformation("ChartTable has {Count} rows", ChartTable.Rows.Count);
-                
-            //    // طباعة أسماء الأعمدة للتأكد
-            //    var columns = string.Join(", ", ChartTable.Columns.Cast<DataColumn>().Select(c => c.ColumnName));
-            //    _logger.LogInformation("ChartTable Columns: {Columns}", columns);
-
-            //    foreach (DataRow row in ChartTable.Rows)
-            //    {
-            //        var chartName = row["ChartListName_E"]?.ToString()?.Trim();
-                    
-            //        if (!string.IsNullOrWhiteSpace(chartName))
-            //        {
-            //            chartMethodNames.Add(chartName);
-            //            _logger.LogInformation("✅ Added chart method: {ChartName}", chartName);
-            //        }
-            //    }
-            //}
-            //else
-            //{
-            //    _logger.LogWarning("⚠️ ChartTable is null or empty");
-            //}
-
-            //_logger.LogInformation("📊 Total charts from DB: {Count}", chartMethodNames.Count);
-
-            //// ✅ الحصول على الـ Charts
-            //SmartChartsConfig? charts = null;
-
-            //if (chartMethodNames.Any())
-            //{
-            //    var chartCards = _chartService.GetChartsByMethodNames(chartMethodNames);
-                
-            //    if (chartCards.Any())
-            //    {
-            //        charts = new SmartChartsConfig
-            //        {
-            //            Title = "لوحة مؤشرات النظام الموحد",
-            //            Dir = "rtl",
-            //            Cards = chartCards
-            //        };
-                    
-            //        _logger.LogInformation("✅ Created SmartChartsConfig with {Count} charts for user {UserId}", chartCards.Count, usersId);
-            //    }
-            //    else
-            //    {
-            //        _logger.LogWarning("⚠️ GetChartsByMethodNames returned empty list");
-            //    }
-            //}
-            //else
-            //{
-            //    _logger.LogInformation("ℹ️ No charts configured for user {UserId}", usersId);
-            //}
+            // Charts are currently disabled; do not load unused chart datasets on login.
 
             var page = new SmartPageViewModel
             {
                 PageTitle = "لوحة التحكم",
-                PanelIcon = "fa-solid fa-city"//,
-                //Charts = charts
+                PanelIcon = "fa-solid fa-city"
             };
 
             return View("Index", page);
@@ -118,10 +46,15 @@ namespace SmartFoundation.Mvc.Controllers.Home
             return View();
         }
 
+        [Microsoft.AspNetCore.Authorization.AllowAnonymous]
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
-        public IActionResult Error()
+        public IActionResult Error(int? errorId, bool dataSourceUnavailable = false)
         {
-            return View(new ErrorViewModel { RequestId = Activity.Current?.Id ?? HttpContext.TraceIdentifier });
+            return View(new ErrorViewModel
+            {
+                ErrorLogID = errorId,
+                DataSourceUnavailable = dataSourceUnavailable
+            });
         }
 
 
@@ -151,11 +84,24 @@ namespace SmartFoundation.Mvc.Controllers.Home
 
                 await conn.OpenAsync();
                 await cmd.ExecuteNonQueryAsync();
+
+                await using var fixedServicesCmd = new SqlCommand(
+                    "[Housing].[GenerateMonthlyFixedServiceBills]", conn);
+
+                fixedServicesCmd.CommandType = CommandType.StoredProcedure;
+                fixedServicesCmd.CommandTimeout = 120;
+                fixedServicesCmd.Parameters.Add("@Month", SqlDbType.Int).Value = month;
+                fixedServicesCmd.Parameters.Add("@Year", SqlDbType.Int).Value = year;
+                fixedServicesCmd.Parameters.Add("@EntryData", SqlDbType.NVarChar, 20).Value = usersId ?? "";
+                fixedServicesCmd.Parameters.Add("@HostName", SqlDbType.NVarChar, 200).Value = HostName ?? "";
+                fixedServicesCmd.Parameters.Add("@IdaraID", SqlDbType.BigInt).Value = Convert.ToInt64(IdaraId);
+
+                await fixedServicesCmd.ExecuteNonQueryAsync();
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
-                    "Generate previous month rent bills failed. UserId={UserId}, IdaraId={IdaraId}",
+                    "Generate previous month rent/fixed-service bills failed. UserId={UserId}, IdaraId={IdaraId}",
                     usersId,
                     IdaraId);
             }

@@ -1,3 +1,8 @@
 ﻿CREATE SCHEMA [Tickets]
     AUTHORIZATION [KFMCMODA\63100004];
 
+
+
+
+GO
+

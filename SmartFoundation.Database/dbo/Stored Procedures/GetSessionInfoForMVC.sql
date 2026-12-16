@@ -1,6 +1,4 @@
-﻿
-
-CREATE PROCEDURE [dbo].[GetSessionInfoForMVC]
+CREATE   PROCEDURE [dbo].[GetSessionInfoForMVC]
     @NationalID NVARCHAR(20),
     @Password Nvarchar(200),
     @hostName Nvarchar(200)
@@ -33,6 +31,9 @@ BEGIN
 
     DECLARE @Salt VARBINARY(32);
     DECLARE @StoredHash VARBINARY(64);
+    DECLARE @ChangedPassword BIT;
+    DECLARE @PasswordStartDate DATETIME;
+    DECLARE @PasswordEndDate DATETIME;
     DECLARE @PasswordResult int;
 
     -- هل يوجد كلمة مرور للمستخدم؟
@@ -49,14 +50,27 @@ BEGIN
         -- جلب الهاش والسولت
         SELECT TOP (1)
             @Salt = PasswordSalt,
-            @StoredHash = PasswordHash
+            @StoredHash = PasswordHash,
+            @ChangedPassword = ChangedPassword,
+            @PasswordStartDate = userPasswordStartDate,
+            @PasswordEndDate = userPasswordEndDate
         FROM  dbo.usersPassword
         WHERE usersID_FK = @usersID
           AND userPasswordActive = 1
         ORDER BY entryDate DESC;
 
+        IF ISNULL(@ChangedPassword, 0) = 0
+           AND (
+                @PasswordStartDate IS NULL
+                OR @PasswordStartDate > GETDATE()
+                OR @PasswordEndDate IS NULL
+                OR GETDATE() >= @PasswordEndDate
+           )
+        BEGIN
+            SET @PasswordResult = 4;   -- كلمة المرور المؤقتة منتهية
+        END
         -- فحص كلمة المرور
-        IF @StoredHash = HASHBYTES('SHA2_256', @Salt + CAST(@Password AS VARBINARY(200)))
+        ELSE IF @StoredHash = HASHBYTES('SHA2_256', @Salt + CAST(@Password AS VARBINARY(200)))
         BEGIN
             SET @PasswordResult = 1;  -- كلمة المرور صحيحة
         END
@@ -187,7 +201,21 @@ BEGIN
                         + N' الساعة ' + CONVERT(nvarchar(8), GETDATE(), 108) AS Message_,
                         up.ChangedPassword,
                         (select top(1) o.OrganizationLogo from DATACORE.dbo.Organization o) AS OrganaiztionLogo,
-                        (select top(1) i.idaraLogo from DATACORE.dbo.Idara i where i.idaraID = d.IdaraID) AS IdaraLogo
+                        (select top(1) i.idaraLogo from DATACORE.dbo.Idara i where i.idaraID = d.IdaraID) AS IdaraLogo,
+                        CASE
+                            WHEN EXISTS
+                            (
+                                SELECT 1
+                                FROM dbo.ft_UserPagePermissions(
+                                    @usersID,
+                                    N'HousingCommandCenterDashboard'
+                                )
+                                WHERE permissionTypeName_E = N'VIEWDASHBOARD'
+                            )
+                            THEN CAST(1 AS BIT)
+                            ELSE CAST(0 AS BIT)
+                        END AS CanViewDashboard
+
                     FROM dbo.[Users] u
                     Left JOIN  dbo.UsersDetails ud ON u.usersID = ud.usersID_FK
                     left Join  dbo.UsersAuthType ua on ud.usersAuthTypeID_FK = ua.UsersAuthTypeID
@@ -210,6 +238,12 @@ BEGIN
                         0 AS userActive,
                         N'يجب اعادة ضبط كلمة المرور للمستخدم' AS Message_;
                 END
+                ELSE IF (@PasswordResult = 4)
+                BEGIN
+                    SELECT
+                        0 AS userActive,
+                        N'انتهت صلاحية كلمة المرور المؤقتة. يرجى مراجعة مدير النظام لإعادة ضبط كلمة المرور.' AS Message_;
+                END
             END
             ELSE
             BEGIN
@@ -227,3 +261,6 @@ BEGIN
         END
     END
 END;
+
+GO
+

@@ -1,5 +1,4 @@
-﻿
-CREATE PROCEDURE [Housing].[ResidentsSP] 
+﻿CREATE PROCEDURE [Housing].[ResidentsSP] 
 (
       @Action                 NVARCHAR(100)   = NULL
      ,@residentInfoID         NVARCHAR(100)   = NULL
@@ -356,6 +355,16 @@ BEGIN
         ----------------------------------------------------------------
         ELSE IF @Action = N'UPDATERESIDENTS'
         BEGIN
+            /* HS_SWAP_RESIDENT_U_BEGIN */
+            DECLARE @HSResidentU BIGINT=TRY_CONVERT(BIGINT,@residentInfoID), @HSResidentLockU INT, @HSResidentResourceU NVARCHAR(255);
+            IF @HSResidentU IS NULL OR @HSResidentU<=0 THROW 50001,N'رقم المستفيد غير صحيح.',1;
+            SET @HSResidentResourceU=CONCAT(N'Housing.ResidentHousing:',@HSResidentU);
+            EXEC @HSResidentLockU=sys.sp_getapplock @Resource=@HSResidentResourceU,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+            IF @HSResidentLockU<0 THROW 50001,N'المستفيد قيد المعالجة؛ يرجى إعادة المحاولة.',1;
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HSResidentU AND IsReleased=0)
+                THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_RESIDENT_U_END */
+
         
             IF @residentInfoID IS NULL
             BEGIN
@@ -561,6 +570,16 @@ BEGIN
         ----------------------------------------------------------------
         ELSE IF @Action = N'DELETERESIDENTS'
         BEGIN
+            /* HS_SWAP_RESIDENT_D_BEGIN */
+            DECLARE @HSResidentD BIGINT=TRY_CONVERT(BIGINT,@residentInfoID), @HSResidentLockD INT, @HSResidentResourceD NVARCHAR(255);
+            IF @HSResidentD IS NULL OR @HSResidentD<=0 THROW 50001,N'رقم المستفيد غير صحيح.',1;
+            SET @HSResidentResourceD=CONCAT(N'Housing.ResidentHousing:',@HSResidentD);
+            EXEC @HSResidentLockD=sys.sp_getapplock @Resource=@HSResidentResourceD,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+            IF @HSResidentLockD<0 THROW 50001,N'المستفيد قيد المعالجة؛ يرجى إعادة المحاولة.',1;
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HSResidentD AND IsReleased=0)
+                THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_RESIDENT_D_END */
+
 
         IF @residentInfoID IS NULL
             BEGIN
@@ -668,3 +687,6 @@ BEGIN
         ;THROW;
     END CATCH
 END
+
+GO
+

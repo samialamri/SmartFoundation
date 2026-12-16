@@ -1,12 +1,19 @@
 ﻿@using System.Text.Json
 @using SmartFoundation.Mvc.Models
 @using SmartFoundation.Mvc.Helpers
+@using SmartFoundation.UI.ViewModels.SmartPage
+@using SmartFoundation.UI.ViewModels.SmartDrawer
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    var antiforgeryToken = Antiforgery.GetAndStoreTokens(Context).RequestToken ?? string.Empty;
+}
 
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="request-verification-token" content="@antiforgeryToken" />
     <title>@ViewData["Title"] - النظام الموحد</title>
 
     <!-- =========================
@@ -19,8 +26,9 @@
     <link rel="stylesheet" href="~/vendor/flatpickr/flatpickr.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/lib/select2/css/select2.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/SidebarNavbar.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/css/ai-assistant.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/layout-inline.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/sf-drawer.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/sf-accordion.css" asp-append-version="true" />
 
 
 
@@ -55,6 +63,7 @@
     <link rel="stylesheet" type="text/css" href="/css/Fontawesome6-5-0.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/lib/fontawesome/css/all.min.css" asp-append-version="true" />
 
+    <script src="~/js/antiforgery.js" asp-append-version="true"></script>
     <script src="~/js/layout-head.js" asp-append-version="true"></script>
 </head>
 
@@ -98,6 +107,19 @@
 
     </div>
 
+
+    
+    
+    
+    
+
+
+
+
+
+
+
+
     <!-- =========================
          Scripts (Global)
          - ترتيب الاعتماد: jQuery -> Plugins -> App scripts
@@ -121,6 +143,8 @@
     <script src="~/js/sf-date.js" asp-append-version="true" defer></script>
     <script src="~/js/alpinejs.min.js" asp-append-version="true" defer></script>
     <script src="~/js/sf-form.js" asp-append-version="true"></script>
+    <script src="~/js/sf-drawer.js" asp-append-version="true"></script>
+    <script src="~/js/sf-accordion.js" asp-append-version="true"></script>
 
     <!-- 5) sf-table آخر شيء لأنه يعتمد على jQuery/select2 -->
     <script src="~/js/sf-table.js" asp-append-version="true"></script>
@@ -163,8 +187,6 @@
 
     @await RenderSectionAsync("Scripts", required: false)
 
-    @await Html.PartialAsync("_AiAssistantWidget")
-    <script src="~/js/ai-assistant.js" asp-append-version="true"></script>
     <script src="~/js/layout-init.js" asp-append-version="true"></script>
 
 </body>

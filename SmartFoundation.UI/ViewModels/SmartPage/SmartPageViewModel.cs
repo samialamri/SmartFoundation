@@ -3,6 +3,8 @@ using SmartFoundation.UI.ViewModels.SmartDatePicker;
 using SmartFoundation.UI.ViewModels.SmartForm;
 using SmartFoundation.UI.ViewModels.SmartTable;
 using SmartFoundation.UI.ViewModels.SmartPrint;
+using SmartFoundation.UI.ViewModels.SmartDrawer;
+using SmartFoundation.UI.ViewModels.SmartAccordion;
 
 namespace SmartFoundation.UI.ViewModels.SmartPage
 {
@@ -62,10 +64,16 @@ namespace SmartFoundation.UI.ViewModels.SmartPage
         public SmartTableDsModel? TableDS3 { get; set; } 
         public SmartTableDsModel? TableDS4 { get; set; } 
         public SmartTableDsModel? TableDS5 { get; set; } 
+         public SmartTableDsModel? TableDS6 { get; set; }
+        public SmartTableDsModel? TableDS7 { get; set; }
+        public SmartTableDsModel? TableDS8 { get; set; }
+        public SmartTableDsModel? TableDS9 { get; set; }
         public DatepickerViewModel? DatePicker { get; set; }
         public SmartChartsConfig? Charts { get; set; }
         public SmartPrintConfig? Print { get; set; }
+        public List<SmartDrawerConfig> Drawers { get; set; } = new();
 
+        public List<SmartAccordionConfig> Accordions { get; set; } = new();
 
 
     }

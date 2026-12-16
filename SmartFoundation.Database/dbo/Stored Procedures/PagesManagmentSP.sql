@@ -5,7 +5,7 @@ CREATE PROCEDURE [dbo].[PagesManagmentSP]
     , @programID                               NVARCHAR(200)   = NULL
     , @programName_A                            NVARCHAR(200)   = NULL
     , @programName_E                             NVARCHAR(200)   = NULL
-    , @programDescription                           NVARCHAR(200)   = NULL
+    , @programDescription                           NVARCHAR(2000)   = NULL
     , @programActive                          NVARCHAR(200)   = NULL
     , @programLink                           NVARCHAR(200)   = NULL
     , @programIcon                           NVARCHAR(200)   = NULL
@@ -724,7 +724,7 @@ SET @dateOfBirth_DT         = TRY_CONVERT(date, @dateOfBirth, 23);
 
             INSERT INTO dbo.Distributor
             (
-                distributorName_A, distributorName_E, distributorDescription, distributorCode,
+                distributorName_A, distributorName_E, distributorDescription,
                 distributorActive, distributorType_FK, entryDate, entryData, hostName
             )
             VALUES
@@ -732,7 +732,7 @@ SET @dateOfBirth_DT         = TRY_CONVERT(date, @dateOfBirth, 23);
                 LTRIM(RTRIM(@programName_A)),
                 LTRIM(RTRIM(@programName_E)),
                 LTRIM(RTRIM(@programDescription)),
-                LTRIM(RTRIM(@programName_E)),
+                
                 @menuActive_AddPage,
                 4,
                 GETDATE(),
@@ -938,6 +938,13 @@ SET @dateOfBirth_DT         = TRY_CONVERT(date, @dateOfBirth, 23);
                    permissionAuthLvl = @permissionAuthLvl_Edit
              WHERE distributorPermissionTypeID = @dptID_Edit;
 
+
+             UPDATE dbo.PermissionType
+               SET permissionTypeName_A = @permissionTypeName_A,
+                   permissionTypeName_E = @permissionTypeName_E
+             WHERE permissionTypeID = (select top(1) t.permissionTypeID_FK from DistributorPermissionType t where distributorPermissionTypeID = @dptID_Edit order by t.distributorPermissionTypeID desc );
+
+
             SELECT 1 AS IsSuccessful, N'تم تعديل صلاحية الصفحة بنجاح' AS Message_;
             RETURN;
         END
@@ -981,3 +988,6 @@ SET @dateOfBirth_DT         = TRY_CONVERT(date, @dateOfBirth, 23);
         THROW;
     END CATCH
 END
+
+GO
+

@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using SmartFoundation.Mvc.Services.DataLoad;
 using SmartFoundation.MVC.Reports;
 using SmartFoundation.UI.ViewModels.SmartForm;
 using SmartFoundation.UI.ViewModels.SmartPage;
@@ -7,12 +8,14 @@ using SmartFoundation.UI.ViewModels.SmartTable;
 using System.Data;
 using System.Linq;
 using System.Text.Json;
+using SmartFoundation.Mvc.Services.DataLoad;
+
 
 namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
 {
     public partial class ElectronicBillSystemController : Controller
     {
-        public async Task<IActionResult> Meters(int pdf = 0)
+        public async Task<IActionResult> Meters([FromServices] RequestScopedDataLoadService requestDataLoad, int pdf = 0)
         {
             //  قراءة السيشن والكونتكست
             if (!InitPageContext(out var redirect))
@@ -26,13 +29,29 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
             ControllerName = nameof(ElectronicBillSystem);
             PageName = string.IsNullOrWhiteSpace(PageName) ? "Meters" : PageName;
 
-            var spParameters = new object?[]
+            var ddlParameters = new Dictionary<string, object?>(
+               StringComparer.OrdinalIgnoreCase)
             {
-             PageName ?? "Meters",
-             IdaraId,
-             usersId,
-             HostName
+                ["pageName_"] = PageName ?? "FinancialAuditForUser"
             };
+
+            if (IdaraId != null)
+                ddlParameters["idaraID"] = Convert.ToInt32(IdaraId);
+
+            if (usersId != null)
+                ddlParameters["entrydata"] = Convert.ToInt32(usersId);
+
+            if (HostName != null)
+                ddlParameters["hostname"] = HostName;
+
+            // معاملات تحميل بيانات الصفحة.
+            // نضيف رقم الهوية فقط عند وجوده.
+            var pageParameters = new Dictionary<string, object?>(
+                ddlParameters,
+                StringComparer.OrdinalIgnoreCase);
+
+            
+
 
             var rowsList = new List<Dictionary<string, object?>>();
             var rowsmeterTypeList = new List<Dictionary<string, object?>>();
@@ -41,7 +60,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
             var dynamicmeterTypeColumns = new List<TableColumn>();
             var dynamicmeterlinkToBuildingColumns = new List<TableColumn>();
 
-            DataSet ds = await _mastersServies.GetDataLoadDataSetAsync(spParameters);
+            DataSet ds = await requestDataLoad.GetDataLoadDataSetAsync(pageParameters);
 
             //  تقسيم الداتا سيت للجدول الأول + جداول أخرى
             SplitDataSet(ds);
@@ -71,54 +90,89 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
             List<OptionItem> buildingDetailsNoWithMetersOptions = new();
             List<OptionItem> MeterCalculateTypeOptions = new();
 
-            JsonResult? result;
-                string json;
+            DataSet ddlDs = await requestDataLoad
+                  .GetDataLoadDataSetAsync(ddlParameters);
+
+            static List<OptionItem> ReadOptions(
+                DataSet source,
+                int tableIndex,
+                string textColumn,
+                string valueColumn)
+            {
+                if (tableIndex < 0 ||
+                    tableIndex >= source.Tables.Count)
+                {
+                    throw new InvalidOperationException(
+                        $"DDL table index {tableIndex} not found.");
+                }
+
+                DataTable table = source.Tables[tableIndex];
+
+                if (!table.Columns.Contains(textColumn) ||
+                    !table.Columns.Contains(valueColumn))
+                {
+                    throw new InvalidOperationException(
+                        $"DDL columns mismatch at table {tableIndex}.");
+                }
+
+                var options = new List<OptionItem>();
+
+                foreach (DataRow row in table.Rows)
+                {
+                    string value = row[valueColumn]
+                        ?.ToString()?.Trim() ?? "";
+
+                    string text = row[textColumn]
+                        ?.ToString()?.Trim() ?? "";
+
+                    if (!string.IsNullOrEmpty(value))
+                    {
+                        options.Add(new OptionItem
+                        {
+                            Value = value,
+                            Text = text
+                        });
+                    }
+                }
+
+                if (options.Count == 0)
+                {
+                    options.Add(new OptionItem
+                    {
+                        Value = "-1",
+                        Text = "لاتوجد خيارات"
+                    });
+                }
+
+                return options;
+            }
+
+            meterTypeOptions = ReadOptions(
+                ddlDs,
+                5,
+                "meterTypeName_A",
+                "meterTypeID");
+
+            MeterServiceTypeOptions = ReadOptions(
+                ddlDs,
+                4,
+                "meterServiceTypeName_A",
+                "meterServiceTypeID");
+
+            buildingDetailsNoWithMetersOptions = ReadOptions(
+                ddlDs,
+                7,
+                "buildingDetailsNoWithMeters",
+                "buildingDetailsID");
+
+            MeterCalculateTypeOptions = ReadOptions(
+                ddlDs,
+                8,
+                "MeterCalculateTypeName_A",
+                "MeterCalculateTypeID");
 
 
-
-
-                 //// ---------------------- meterTypeOptions ----------------------
-                 result = await _CrudController.GetDDLValues(
-                    "meterTypeName_A", "meterTypeID", "5", nameof(Meters), usersId, IdaraId, HostName
-               ) as JsonResult;
-
-
-                json = JsonSerializer.Serialize(result!.Value);
-
-                meterTypeOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-
-            //// ---------------------- MeterServiceTypeOptions ----------------------
-            result = await _CrudController.GetDDLValues(
-                    "meterServiceTypeName_A", "meterServiceTypeID", "4", nameof(Meters), usersId, IdaraId, HostName
-               ) as JsonResult;
-
-
-                json = JsonSerializer.Serialize(result!.Value);
-
-                MeterServiceTypeOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-
-            //// ---------------------- buildingDetailsNoWithMetersOptions ----------------------
-            result = await _CrudController.GetDDLValues(
-                    "buildingDetailsNoWithMeters", "buildingDetailsID", "7", nameof(Meters), usersId, IdaraId, HostName
-               ) as JsonResult;
-
-
-                json = JsonSerializer.Serialize(result!.Value);
-
-            buildingDetailsNoWithMetersOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-
-
-            //// ---------------------- buildingDetailsNoWithMetersOptions ----------------------
-            result = await _CrudController.GetDDLValues(
-                    "MeterCalculateTypeName_A", "MeterCalculateTypeID", "8", nameof(Meters), usersId, IdaraId, HostName
-               ) as JsonResult;
-
-
-            json = JsonSerializer.Serialize(result!.Value);
-
-            MeterCalculateTypeOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-
-
+          
             // ----------------------END DDLValues ----------------------
 
 
@@ -568,9 +622,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.BuildingTypeDataSetError = ex.Message;
+                ViewBag.BuildingTypeDataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
 
@@ -622,7 +676,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "text", 
                     ColCss = "3", 
                     Required = true,
-                    TextMode = "arabic",
+                    TextMode = "arabicnumdash",
                     Icon = "fa-solid fa-tag",
                     MaxLength = 100,
                     Placeholder = "مثال: عداد كهرباء رقمي"
@@ -634,7 +688,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Label = "اسم نوع العداد (إنجليزي)", 
                     Type = "text", 
                     ColCss = "3",
-                    TextMode = "english",
+                    TextMode = "englishnum",
                     Icon = "fa-solid fa-tag",
                     MaxLength = 100,
                     Placeholder = "Example: Digital Electric Meter"
@@ -717,10 +771,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Required = true,
                     Placeholder = "وصف تفصيلي لنوع العداد"
                 },
-                   new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTNEWMETERTYPE" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -896,10 +946,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                 },
                   
 
-               new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "UPDATENEWMETERTYPE" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1023,10 +1069,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                 },
 
 
-               new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "DELETENEWMETERTYPE" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1157,10 +1199,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "hidden",  // Auto-filled from session
                     Value = IdaraId
                 },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTNEWMETER" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1213,6 +1251,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "text",
                     ColCss = "6",
                     Required = true,
+                    TextMode = "englishnumdash",
                     Icon = "fa-solid fa-hashtag",
                     MaxLength = 50
                 },
@@ -1234,7 +1273,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "text",
                     ColCss = "6",
                     Required = true,
-                    TextMode = "arabic",
+                    TextMode = "arabicnumdash",
                     Icon = "fa-solid fa-pen",
                     MaxLength = 100
                 },
@@ -1245,7 +1284,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Label = "اسم العداد (إنجليزي)",
                     Type = "text",
                     ColCss = "6",
-                    TextMode = "english",
+                    TextMode = "englishnumdash",
                     Icon = "fa-solid fa-pen",
                     MaxLength = 100
                 },
@@ -1290,10 +1329,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "hidden",  // Auto-filled from session
                     Value = IdaraId
                 },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "EDITNEWMETER" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1428,10 +1463,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Type = "hidden",  // Auto-filled from session
                     Value = IdaraId
                 },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "DELETENEWMETER" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1489,22 +1520,36 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Options = buildingDetailsNoWithMetersOptions,
                     HelpText="ستظهر اسماء المباني وعدد العدادات المرتبطة بها حاليا",
                     Select2 = true,
-                    ColCss = "6",
+                    ColCss = "4",
                     Required = true,
                     Icon = "fa-solid fa-hashtag",
                     MaxLength = 50
                 },
 
-                 new FieldConfig
+                new FieldConfig
+                {
+                    Name = "p49",
+                    Label = "تاريخ بداية الربط",
+                    Type = "date",
+                    Required = true,
+                    ColCss = "4",
+                    Value = DateTime.Now.ToString("yyyy-MM-dd"),
+                    Icon = "fa fa-calendar",
+                    HelpText = "يُتحقق منه حسب آخر فترة لنوع خدمة العداد"
+                },
+
+                new FieldConfig
                 {
                     Name = "p24",
                     Label = "قراءة العداد",
                     Type = "number",
-                    ColCss = "6",
+                    ColCss = "4",
                     Required = true,
                     Icon = "fa-solid fa-gauge-high",
                     HelpText = "قراءة العداد وقت الربط"
                 },
+
+
 
                   new FieldConfig
                 {
@@ -1516,10 +1561,6 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     MaxLength = 1000
                 },
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "LINKMETERTOBUILDINGS" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
@@ -1537,7 +1578,7 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Label = "رقم العداد",
                     Type = "text",
                     Options = new List<OptionItem> {}, //       Initial empty state
-                    ColCss = "6",
+                    ColCss = "4",
                     Readonly = true
                 },
 
@@ -1546,15 +1587,26 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Name = "p10",
                     Label = "رقم المبنى",
                     Type = "text",
-                    ColCss = "6",
+                    ColCss = "4",
                     Readonly = true,
                     Icon = "fa-solid fa-hashtag"
                 },
                 new FieldConfig
                 {
+                    Name = "p49",
+                    Label = "تاريخ إلغاء الربط",
+                    Type = "date",
+                    Required = true,
+                    ColCss = "4",
+                    Value = DateTime.Now.ToString("yyyy-MM-dd"),
+                    Icon = "fa fa-calendar",
+                    HelpText = "يجب أن يكون بعد نهاية فترة آخر فاتورة مرصودة للعداد"
+                },
+                new FieldConfig
+                {
                     Name = "p03",
                     Label = "buildingDetailsID_FK",
-                    Type = "text",
+                    Type = "hidden",
                     ColCss = "4",
                     Readonly = true,
                     Icon = "fa-solid fa-hashtag"
@@ -1563,32 +1615,44 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                 {
                     Name = "p02",
                     Label = "meterID_FK",
-                    Type = "text",
+                    Type = "hidden",
                     ColCss = "4",
                     Readonly = true,
                     Icon = "fa-solid fa-hashtag"
                 },
-
-                 new FieldConfig
-                {
-                    Name = "p24",
-                    Label = "قراءة العداد",
-                    Type = "number",
-                    ColCss = "6",
-                    Required = true,
-                    Icon = "fa-solid fa-gauge-high",
-                    HelpText = "قراءة العداد وقت الغاء الربط"
-                },
-
-                  new FieldConfig
+                new FieldConfig
                 {
                     Name = "p45",
-                    Label = "ملاحظات",
+                    Label = "سبب الغاء الربط",
                     Type = "textarea",
                     Required = true,
                     ColCss = "6",
                     MaxLength = 1000
                 },
+
+
+
+                 new FieldConfig
+                {
+                    Name = "p24",
+                    Label = "قراءة العداد وقت إلغاء الربط",
+                    Type = "search",
+                    TextMode = "numeric",
+                    ColCss = "6",
+                    Required = true,
+                    Icon = "fa-solid fa-gauge-high",
+                    HelpText = "أدخل القراءة الختامية ثم اضغط تحقق",
+                    ExtraButton = new Dictionary<string, object?>
+                    {
+                        ["Text"] = "تحقق",
+                        ["ClassName"] = "btn btn-warning",
+                        ["SlotKey"] = "m3"
+                    }
+                },
+
+                new FieldConfig { Name = "p50", Label = "النظام لاحظ وجود قراءة غير طبيعية، هل أنت متأكد من صحة القراءة؟", Type = "checkbox", Required = true, ColCss = "12" },
+                new FieldConfig { Name = "p99", Type = "hidden", Value = "0" },
+
 
                     new FieldConfig
                 {
@@ -1600,14 +1664,117 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                     Readonly = true
                 },
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
-               new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value },
-               new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() },
-               new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() },
                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "UNLINKMETERTOBUILDINGS" },
                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+            };
+
+            var unlinkMeterLastReadMeta = new Dictionary<string, object?>
+            {
+                ["EnableSearch"] = false,
+                ["ShowMeta"] = false,
+                ["PageSize"] = 5,
+                ["Sortable"] = false,
+                ["showRowNumbers"] = false,
+                ["emptyText"] = "لا يوجد قراءة سابقة",
+                ["extraSlotKey"] = "m2",
+                ["extraTitle"] = "بيانات القراءة السابقة",
+                ["useRowExtra"] = true,
+                ["lazyExtra"] = true,
+                ["extraEndpoint"] = "/crud/extradataload",
+                ["allowNoSelection"] = true,
+                ["extraDependsOn"] = "p02",
+                ["extraLoadOnOpen"] = true,
+                ["extraEmptyTextBeforeSelect"] = "",
+                ["ctx"] = new Dictionary<string, object?>
+                {
+                    ["idaraID"] = IdaraId,
+                    ["entrydata"] = usersId,
+                    ["hostname"] = HostName
+                },
+                ["extraRequest"] = new Dictionary<string, object?>
+                {
+                    ["pageName_"] = PageName,
+                    ["ActionType"] = "MeterLastBill",
+                    ["tableIndex"] = 0
+                },
+                ["extraParamMap"] = new Dictionary<string, string>
+                {
+                    ["parameter_02"] = "p02"
+                },
+                ["visibleFields"] = new List<string> { "meterNo", "CurrentRead", "periods_", "TotalPrice" },
+                ["headerMap"] = new Dictionary<string, string>
+                {
+                    ["meterNo"] = "رقم العداد",
+                    ["CurrentRead"] = "القراءة السابقة",
+                    ["periods_"] = "فترة الفاتورة السابقة",
+                    ["TotalPrice"] = "مبلغ الفاتورة السابقة"
+                }
+            };
+
+            var unlinkMeterBillPreviewMeta = new Dictionary<string, object?>
+            {
+                ["EnableSearch"] = false,
+                ["ShowMeta"] = false,
+                ["PageSize"] = 5,
+                ["Sortable"] = false,
+                ["showRowNumbers"] = false,
+                ["extraSlotKey"] = "m3",
+                ["extraTitle"] = "الفاتورة الختامية المتوقعة",
+                ["useRowExtra"] = true,
+                ["lazyExtra"] = true,
+                ["extraEndpoint"] = "/crud/extradataload",
+                ["allowNoSelection"] = true,
+                ["extraTriggerMode"] = "button",
+                ["extraTriggerField"] = "p24",
+                ["extraButtonText"] = "تحقق",
+                ["ctx"] = new Dictionary<string, object?>
+                {
+                    ["idaraID"] = IdaraId,
+                    ["entrydata"] = usersId,
+                    ["hostname"] = HostName
+                },
+                ["extraRequest"] = new Dictionary<string, object?>
+                {
+                    ["pageName_"] = PageName,
+                    ["ActionType"] = "MeterNewBill",
+                    ["tableIndex"] = 0
+                },
+                ["extraParamMap"] = new Dictionary<string, string>
+                {
+                    ["parameter_02"] = "p02",
+                    ["parameter_04"] = "p24"
+                },
+                ["verifyField"] = "p99",
+                ["verifyResetFields"] = new List<string> { "p02", "p24" },
+                ["verifyRequiredMessage"] = "يجب الضغط على زر التحقق قبل إلغاء ربط العداد",
+                ["rowColorColumn"] = "checks",
+                ["rowColorOperator"] = "=",
+                ["rowColorValue"] = "0",
+                ["rowColorTrueStyle"] = "background:#f74f53;color:#ffffff;",
+                ["rowColorFalseStyle"] = "",
+                ["toggleField"] = "p50",
+                ["toggleColumn"] = "checks",
+                ["toggleOperator"] = "=",
+                ["toggleValue"] = 0,
+                ["toggleDefaultHidden"] = true,
+                ["toggleRequiredWhenShown"] = true,
+                ["visibleFields"] = new List<string>
+                {
+                    "meterNo", "LastRead", "CurrentRead", "ReadDiff", "PRICE", "PRICETAX", "ServicePriceWithTAX", "TotalPrice"
+                },
+                ["headerMap"] = new Dictionary<string, string>
+                {
+                    ["meterNo"] = "رقم العداد",
+                    ["LastRead"] = "القراءة السابقة",
+                    ["CurrentRead"] = "القراءة الحالية",
+                    ["ReadDiff"] = "فرق القراءة",
+                    ["PRICE"] = "قيمة الاستهلاك",
+                    ["PRICETAX"] = "الضريبة",
+                    ["ServicePriceWithTAX"] = "رسوم الخدمة",
+                    ["TotalPrice"] = "الإجمالي"
+                }
             };
 
 
@@ -1735,7 +1902,9 @@ namespace SmartFoundation.Mvc.Controllers.ElectronicBillSystem
                         },
                         RequireSelection = true,
                         MinSelection = 1,
-                        MaxSelection = 1
+                        MaxSelection = 1,
+                        Meta = unlinkMeterLastReadMeta,
+                        Meta1 = unlinkMeterBillPreviewMeta
                     },
 
 

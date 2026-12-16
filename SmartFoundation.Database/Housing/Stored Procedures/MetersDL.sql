@@ -25,19 +25,27 @@ BEGIN
 
 
 
-          -- Residents Data
+          -- Meter Data
             select 
              m.[meterID]
             ,m.[meterNo]
             ,m.[meterName_A]
             ,m.[meterName_E]
             ,mst.meterServiceTypeName_A
-            ,m.[meterTypeID_FK]
             ,mt.[meterTypeName_A]
+            ,mct.MeterCalculateTypeID
+            ,mct.MeterCalculateTypeName_A
+            ,m.[meterTypeID_FK]
+            
             ,mst.meterServiceTypeID
             
+            ,mf.MeterTypeFixedAmountID
+            ,mf.FixedAmount
+
             ,msp.meterServicePriceID
             ,msp.meterServicePrice
+
+            
             
             ,m.[meterDescription]
             ,convert(nvarchar(10),m.[meterStartDate],23) as meterStartDate
@@ -45,15 +53,18 @@ BEGIN
             ,m.[meterActive]
             ,mr.meterReadValue as firstReadValue
             ,m.[IdaraId_FK]
+            
 
             
             from 
             [DATACORE].[Housing].[Meter] m 
             inner join [DATACORE].[Housing].[MeterType] mt on m.meterTypeID_FK = mt.meterTypeID
+            inner join [DATACORE].[Housing].MeterCalculateType mct on mt.MeterCalculateTypeID_FK = mct.MeterCalculateTypeID
             inner join [DATACORE].[Housing].[MeterServiceType] mst on mt.meterServiceTypeID_FK = mst.meterServiceTypeID
-            inner join [DATACORE].Housing.[MeterServicePrice] msp on msp.meterTypeID_FK = mt.meterTypeID
-            inner join  Housing.MeterRead mr on m.meterID = mr.meterID_FK and mr.meterReadActive = 1 and  mr.meterReadTypeID_FK = 4
-            where m.idaraID_FK = @idaraID and m.meterActive = 1 and mt.meterTypeActive = 1 and mst.meterServiceTypeActive = 1 and msp.meterServicePriceActive = 1
+            left join [DATACORE].Housing.[MeterServicePrice] msp on msp.meterTypeID_FK = mt.meterTypeID and msp.meterServicePriceActive = 1
+            left join [DATACORE].Housing.[MeterTypeFixedAmount] mf on mf.meterTypeID_FK = mt.meterTypeID and mf.MeterTypeFixedAmountActive =1
+            left join  Housing.MeterRead mr on m.meterID = mr.meterID_FK and mr.meterReadActive = 1 and  mr.meterReadTypeID_FK = 4
+            where m.idaraID_FK = @idaraID and m.meterActive = 1 and mt.meterTypeActive = 1 and mst.meterServiceTypeActive = 1 --and msp.meterServicePriceActive = 1
 
             order by m.meterID desc
 
@@ -62,7 +73,13 @@ BEGIN
             SELECT mm.[meterTypeID]
                   ,mm.[meterServiceTypeID_FK]
                   ,mst.[meterServiceTypeName_A]
+                  ,mct.MeterCalculateTypeName_A
+
+                  ,mf.MeterTypeFixedAmountID
+                  ,mf.FixedAmount
+
                   ,msp.meterServicePrice
+                  
                   ,mm.[meterTypeName_A]
                   ,mm.[meterTypeName_E]
                   ,mm.[meterTypeDescription]
@@ -75,9 +92,13 @@ BEGIN
                   ,mm.[entryDate]
                   ,mm.[entryData]
                   ,mm.[hostName]
+                  ,mm.MeterCalculateTypeID_FK
+                  
               FROM [DATACORE].[Housing].[MeterType] mm
+              inner join [DATACORE].[Housing].MeterCalculateType mct on mm.MeterCalculateTypeID_FK = mct.MeterCalculateTypeID
               inner join  Housing.MeterServiceType mst on mm.meterServiceTypeID_FK = mst.meterServiceTypeID
-              inner join  Housing.MeterServicePrice msp on mm.meterTypeID = msp.meterTypeID_FK
+              left join  Housing.MeterServicePrice msp on mm.meterTypeID = msp.meterTypeID_FK and msp.meterServicePriceActive = 1
+              left join [DATACORE].Housing.[MeterTypeFixedAmount] mf on mf.meterTypeID_FK = mm.meterTypeID and mf.MeterTypeFixedAmountActive = 1
               where mm.IdaraId_FK = @idaraID
               and meterTypeActive = 1
 
@@ -94,6 +115,8 @@ BEGIN
                   ,mbt.[meterForBuildingEndDate]
                   ,mbt.[meterForBuildingActive]
                   ,m.meterNo
+                  , mm.meterTypeName_A
+                  ,mct.MeterCalculateTypeName_A
                   ,m.meterName_A
                   ,m.meterName_E
                   ,bd.buildingDetailsNo
@@ -108,17 +131,19 @@ BEGIN
                 FROM [DATACORE].[Housing].[MeterForBuilding] mbt
                 inner join [DATACORE].[Housing].[Meter] m on mbt.meterID_FK = m.meterID
                 inner join [DATACORE].[Housing].[V_GetGeneralListForBuilding] bd on mbt.buildingDetailsID_FK = bd.buildingDetailsID
+                inner join [DATACORE].[Housing].[MeterType] mm on m.meterTypeID_FK = mm.meterTypeID
+                inner join [DATACORE].[Housing].MeterCalculateType mct on mm.MeterCalculateTypeID_FK = mct.MeterCalculateTypeID
                 where m.idaraID_FK = @idaraID and mbt.meterForBuildingActive = 1 and m.meterActive = 1
                 order by mbt.meterForBuildingID desc
 
 
 
-             SELECT [meterServiceTypeID]
+             SELECT distinct [meterServiceTypeID]
                   ,[meterServiceTypeName_A]
                  
               FROM [DATACORE].[Housing].[MeterServiceType] mst 
               inner join  Housing.MeterServiceTypeLinkedWithIdara mi on mst.meterServiceTypeID = mi.MeterServiceTypeID_FK
-              where mst.meterServiceTypeActive = 1 and mi.MeterServiceTypeLinkedWithIdaraActive = 1 and mi.Idara_FK = @idaraID
+              where mst.meterServiceTypeActive = 1 and mi.MeterServiceTypeLinkedWithIdaraActive = 1 and (mi.Idara_FK = @idaraID or mi.Idara_FK is null)
 
 
               SELECT mt.meterTypeID
@@ -148,54 +173,97 @@ BEGIN
             where m.meterActive = 1  and mt.meterTypeActive = 1 and mbt.meterForBuildingID is null and m.IdaraId_FK = @idaraID
           
 
+
 ;WITH B AS
 (
     SELECT
-        b.buildingDetailsID,
-        b.buildingDetailsNo
-    FROM  Housing.V_GetGeneralListForBuilding b
-    WHERE b.buildingDetailsActive = 1
-      AND b.BuildingIdaraID = @idaraID
+        bd.buildingDetailsID,
+        bd.buildingDetailsNo
+    FROM Housing.BuildingDetails bd
+    INNER JOIN Housing.BuildingType bt
+        ON bt.buildingTypeID = bd.buildingTypeID_FK
+    INNER JOIN Housing.BuildingUtilityType bu
+        ON bu.buildingUtilityTypeID = bd.buildingUtilityTypeID_FK
+    INNER JOIN Housing.MilitaryLocation ml
+        ON ml.militaryLocationID = bd.militaryLocationID_FK
+    INNER JOIN Housing.MilitaryAreaCity mac
+        ON mac.militaryAreaCityID = ml.militaryAreaCityID_FK
+    INNER JOIN Housing.MilitaryArea ma
+        ON ma.militaryAreaID = mac.militaryAreaID_FK
+    INNER JOIN Housing.BuildingClass bc
+        ON bc.buildingClassID = bd.buildingClassID_FK
+    INNER JOIN dbo.Idara i
+        ON i.IdaraId = bd.IdaraId_FK
+    WHERE bd.IdaraId_FK = @idaraID
+      AND bd.buildingDetailsActive = 1
+      AND bt.buildingTypeActive = 1
+      AND bu.buildingUtilityTypeActive = 1
+      AND ml.militaryLocationActive = 1
+      AND bc.buildingClassActive = 1
+      AND mac.militaryAreaCityActive = 1
+      AND ma.militaryAreaIsActive = 1
+      AND bd.buildingDetailsStartDate IS NOT NULL
+      AND bu.buildingUtilityTypeStartDate IS NOT NULL
+      AND (
+          bd.buildingDetailsEndDate IS NULL
+          OR bd.buildingDetailsEndDate > GETDATE()
+      )
+      AND (
+          bu.buildingUtilityTypeEndDate IS NULL
+          OR bu.buildingUtilityTypeEndDate > GETDATE()
+      )
 ),
 AggService AS
 (
     SELECT
         mb.buildingDetailsID_FK AS buildingDetailsID,
-        ServiceNameClean =
-            NULLIF(
-                LTRIM(RTRIM(
-                    REPLACE(ISNULL(mst.meterServiceTypeName_A, N''), N'خدمة عدادات ', N'')
-                )),
-                N''
-            ),
-        Cnt = COUNT_BIG(*)
-    FROM  Housing.MeterForBuilding mb
-    INNER JOIN  Housing.Meter m
+        NULLIF(
+            LTRIM(RTRIM(
+                REPLACE(
+                    ISNULL(mst.meterServiceTypeName_A, N''),
+                    N'خدمة عدادات ', N''
+                )
+            )), N''
+        ) AS ServiceNameClean,
+        COUNT_BIG(*) AS Cnt
+    FROM Housing.MeterForBuilding mb
+    INNER JOIN B b
+        ON b.buildingDetailsID = mb.buildingDetailsID_FK
+    INNER JOIN Housing.Meter m
         ON m.meterID = mb.meterID_FK
        AND m.meterActive = 1
-    INNER JOIN  Housing.MeterType mt
+    INNER JOIN Housing.MeterType mt
         ON mt.meterTypeID = m.meterTypeID_FK
        AND mt.meterTypeActive = 1
-    INNER JOIN  Housing.MeterServiceType mst
+    INNER JOIN Housing.MeterServiceType mst
         ON mst.meterServiceTypeID = mt.meterServiceTypeID_FK
        AND mst.meterServiceTypeActive = 1
     WHERE mb.meterForBuildingActive = 1
-      AND NULLIF(LTRIM(RTRIM(ISNULL(mst.meterServiceTypeName_A, N''))), N'') IS NOT NULL
+      AND NULLIF(
+          LTRIM(RTRIM(
+              ISNULL(mst.meterServiceTypeName_A, N'')
+          )), N''
+      ) IS NOT NULL
     GROUP BY
         mb.buildingDetailsID_FK,
         NULLIF(
             LTRIM(RTRIM(
-                REPLACE(ISNULL(mst.meterServiceTypeName_A, N''), N'خدمة عدادات ', N'')
-            )),
-            N''
+                REPLACE(
+                    ISNULL(mst.meterServiceTypeName_A, N''),
+                    N'خدمة عدادات ', N''
+                )
+            )), N''
         )
 ),
 Agg AS
 (
     SELECT
         s.buildingDetailsID,
-        TotalCnt = SUM(s.Cnt),
-        Summary  = STRING_AGG(CONCAT(s.ServiceNameClean, N' x', s.Cnt), N', ')
+        SUM(s.Cnt) AS TotalCnt,
+        STRING_AGG(
+            CONCAT(s.ServiceNameClean, N' x', s.Cnt),
+            N', '
+        ) AS Summary
     FROM AggService s
     WHERE s.ServiceNameClean IS NOT NULL
     GROUP BY s.buildingDetailsID
@@ -204,7 +272,8 @@ SELECT
     b.buildingDetailsID,
     b.buildingDetailsNo
     + CASE
-        WHEN ISNULL(a.TotalCnt, 0) = 0 THEN N' (المبنى غير مرتبط باي عداد)'
+        WHEN ISNULL(a.TotalCnt, 0) = 0
+            THEN N' (المبنى غير مرتبط باي عداد)'
         ELSE N' (' + ISNULL(a.Summary, N'') + N')'
       END AS buildingDetailsNoWithMeters
 FROM B b
@@ -212,6 +281,11 @@ LEFT JOIN Agg a
     ON a.buildingDetailsID = b.buildingDetailsID
 ORDER BY b.buildingDetailsNo;
 
+
+
+
+select mt.MeterCalculateTypeID,mt.MeterCalculateTypeName_A 
+from DATACORE.Housing.MeterCalculateType mt where mt.MeterCalculateTypeActive = 1
 
                 --SELECT
                 --    b.buildingDetailsID,
@@ -273,3 +347,6 @@ ORDER BY b.buildingDetailsNo;
 
 
 END
+
+GO
+

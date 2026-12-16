@@ -6,6 +6,7 @@ using SmartFoundation.DataEngine.Core.Interfaces;
 using SmartFoundation.DataEngine.Core.Models;
 using SmartFoundation.DataEngine.Core.Utilities;
 using System.Data;
+using System.Data.Common;
 using System.Diagnostics;
 using System.Linq;
 using System.Text.Json;
@@ -112,76 +113,60 @@ namespace SmartFoundation.DataEngine.Core.Services
                 }
 
                 // Multiple Result Sets
-                try
+                // Multiple Result Sets
+                // تنفيذ البروسيجر مرة واحدة فقط وقراءة جميع النتائج
+                using var reader = (DbDataReader)await conn.ExecuteReaderAsync(
+                    new CommandDefinition(
+                        request.SpName,
+                        dp,
+                        commandType: CommandType.StoredProcedure,
+                        cancellationToken: ct));
+
+                await ReadResultSetsAsync(reader, resp, ct);
+                var datasets = resp.Datasets;
+
+                resp.Data = datasets.FirstOrDefault()
+                    ?? new List<Dictionary<string, object?>>();
+
+                resp.Total = resp.Data.Count;
+
+                // قراءة الرسالة من أول مجموعة إن وجدت
+                var firstSet = datasets.FirstOrDefault();
+
+                if (firstSet?.Count > 0)
                 {
-                    using var grid = await conn.QueryMultipleAsync(
-                        new CommandDefinition(request.SpName, dp, commandType: CommandType.StoredProcedure, cancellationToken: ct));
+                    var msgKey = firstSet[0].Keys.FirstOrDefault(
+                        key => key.Equals(
+                            "Message",
+                            StringComparison.OrdinalIgnoreCase));
 
-                    var datasets = new List<List<Dictionary<string, object?>>>();
-
-                    while (!grid.IsConsumed)
+                    if (msgKey != null && firstSet[0][msgKey] != null)
                     {
-                        var rows = await grid.ReadAsync();
-                        var list = new List<Dictionary<string, object?>>();
-                        foreach (var row in rows)
-                        {
-                            var dict = (IDictionary<string, object?>)row;
-                            list.Add(dict.ToDictionary(kv => kv.Key, kv => kv.Value));
-                        }
-                        datasets.Add(list);
-                    }
-
-                    resp.Datasets = datasets;
-
-                    resp.Data = datasets.FirstOrDefault() ?? new();
-                    resp.Total = resp.Data.Count;
-
-                    // رسالة من أول مجموعة إن وجدت
-                    var firstSet = datasets.FirstOrDefault();
-                    if (firstSet?.Count > 0)
-                    {
-                        var msgKey = firstSet[0].Keys.FirstOrDefault(k => k.Equals("Message", StringComparison.OrdinalIgnoreCase));
-                        if (msgKey != null && firstSet[0][msgKey] != null)
-                            resp.Message = firstSet[0][msgKey]?.ToString();
-                    }
-
-                    // استخراج Total/Message من آخر مجموعة إن كانت ملخصاً
-                    var lastSet = datasets.LastOrDefault();
-                    if (lastSet?.Count == 1)
-                    {
-                        var tDict = lastSet[0];
-                        if (tDict.TryGetValue("Total", out var t) || tDict.TryGetValue("total", out t))
-                            resp.Total = Convert.ToInt32(t ?? 0);
-
-                        var msgKey = tDict.Keys.FirstOrDefault(k => k.Equals("Message", StringComparison.OrdinalIgnoreCase));
-                        if (msgKey != null && tDict[msgKey] != null)
-                            resp.Message = tDict[msgKey]?.ToString();
+                        resp.Message = firstSet[0][msgKey]?.ToString();
                     }
                 }
-                catch (Exception ex)
+
+                // استخراج Total وMessage من آخر مجموعة إذا كانت ملخصًا
+                var lastSet = datasets.LastOrDefault();
+
+                if (lastSet?.Count == 1)
                 {
-                    _logger.LogWarning(ex, "فشل في قراءة Multiple Result Sets لـ {SpName}", request.SpName);
+                    var lastRow = lastSet[0];
 
-                    // Fallback: نتيجة واحدة
-                    var rowsDyn = await conn.QueryAsync(
-                        new CommandDefinition(request.SpName, dp, commandType: CommandType.StoredProcedure, cancellationToken: ct));
-
-                    var list = new List<Dictionary<string, object?>>();
-                    foreach (var row in rowsDyn)
+                    if (lastRow.TryGetValue("Total", out var totalValue) ||
+                        lastRow.TryGetValue("total", out totalValue))
                     {
-                        var dict = (IDictionary<string, object?>)row;
-                        list.Add(dict.ToDictionary(kv => kv.Key, kv => kv.Value));
+                        resp.Total = Convert.ToInt32(totalValue ?? 0);
                     }
 
-                    resp.Data = list;
-                    resp.Datasets = new List<List<Dictionary<string, object?>>> { list };
-                    resp.Total = list.Count;
+                    var msgKey = lastRow.Keys.FirstOrDefault(
+                        key => key.Equals(
+                            "Message",
+                            StringComparison.OrdinalIgnoreCase));
 
-                    if (list.Count > 0)
+                    if (msgKey != null && lastRow[msgKey] != null)
                     {
-                        var msgKey = list[0].Keys.FirstOrDefault(k => k.Equals("Message", StringComparison.OrdinalIgnoreCase));
-                        if (msgKey != null && list[0][msgKey] != null)
-                            resp.Message = list[0][msgKey]?.ToString();
+                        resp.Message = lastRow[msgKey]?.ToString();
                     }
                 }
 
@@ -197,9 +182,16 @@ namespace SmartFoundation.DataEngine.Core.Services
             }
             catch (Exception ex)
             {
-                resp.Success = false;
-                resp.Error = ex.Message;
-                _logger.LogError(ex, "خطأ أثناء تنفيذ SP: {SpName}", request.SpName);
+                _logger.LogError(
+                    ex,
+                    "فشل تنفيذ الإجراء المخزن {SpName}. DurationMs={DurationMs}",
+                    request.SpName,
+                    sw.ElapsedMilliseconds
+                );
+
+                // لا نخفي الاستثناء الأصلي؛ تحتاجه طبقة الأخطاء المركزية
+                // لتسجيل سبب SQL الحقيقي في dbo.ErrorLog.
+                throw;
             }
             finally
             {
@@ -208,6 +200,32 @@ namespace SmartFoundation.DataEngine.Core.Services
             }
 
             return resp;
+        }
+
+        private static async Task ReadResultSetsAsync(
+            DbDataReader reader, SmartResponse response, CancellationToken ct)
+        {
+            do
+            {
+                // Statements without columns are not tabular result sets.
+                if (reader.FieldCount == 0) continue;
+
+                var columns = Enumerable.Range(0, reader.FieldCount)
+                    .Select(reader.GetName).ToList();
+                var rows = new List<Dictionary<string, object?>>();
+                var parse = reader.GetRowParser<dynamic>();
+
+                while (await reader.ReadAsync(ct))
+                {
+                    // Retain Dapper's dynamic row conversion and null handling.
+                    var row = (IDictionary<string, object?>)parse(reader);
+                    rows.Add(row.ToDictionary(kv => kv.Key, kv => kv.Value));
+                }
+
+                response.Datasets.Add(rows);
+                response.DatasetSchemas.Add(columns);
+            }
+            while (await reader.NextResultAsync(ct));
         }
     }
 }

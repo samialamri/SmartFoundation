@@ -1,12 +1,17 @@
-﻿CREATE TABLE [Tickets].[RequesterType] (
-    [requesterTypeID]          INT             IDENTITY (1, 1) NOT NULL,
-    [IdaraID_FK]               BIGINT          NULL,
-    [requesterTypeCode]        NVARCHAR (50)   NULL,
-    [requesterTypeName_A]      NVARCHAR (200)  NULL,
-    [requesterTypeName_E]      NVARCHAR (200)  NULL,
-    [requesterTypeDescription] NVARCHAR (1000) NULL,
-    [requesterTypeActive]      BIT             NULL,
-    CONSTRAINT [PK_RequesterType] PRIMARY KEY CLUSTERED ([requesterTypeID] ASC),
-    CONSTRAINT [FK_RequesterType_Idara] FOREIGN KEY ([IdaraID_FK]) REFERENCES [dbo].[Idara] ([idaraID])
+CREATE TABLE [Tickets].[RequesterType] (
+    [requesterTypeID]     INT             IDENTITY (1, 1) NOT NULL,
+    [requesterTypeCode]   NVARCHAR (50)   NOT NULL,
+    [requesterTypeName_A] NVARCHAR (200)  NULL,
+    [requesterTypeName_E] NVARCHAR (200)  NULL,
+    [requesterTypeDesc]   NVARCHAR (1000) NULL,
+    [requesterTypeActive] BIT             NULL,
+    [entryDate]           DATETIME        CONSTRAINT [DF_Tickets_RequesterType_entryDate] DEFAULT (getdate()) NULL,
+    [entryData]           NVARCHAR (20)   NULL,
+    [hostName]            NVARCHAR (200)  NULL,
+    [requesterTypeDesc_A] NVARCHAR (1000) NULL,
+    CONSTRAINT [PK_Tickets_RequesterType] PRIMARY KEY CLUSTERED ([requesterTypeID] ASC)
 );
+
+
+GO
 

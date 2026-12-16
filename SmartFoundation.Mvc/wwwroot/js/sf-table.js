@@ -1,6 +1,175 @@
 ﻿window.__sfTableGlobalBound = window.__sfTableGlobalBound || false;
 
 (function () {
+
+const sfApprovedTableCodes = new Map([
+    ["(function(){varu=window.UtilityTypeID_||'';sfPrintWithBusy(table,{pdf:1,extraParams:{U:u},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0633\u062c\u0644\u0627\u062a\u0627\u0646\u062a\u0638\u0627\u0631'}});})();", {"kind": "filterPrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0633\u062c\u0644\u0627\u062a \u0627\u0646\u062a\u0638\u0627\u0631", "valueKey": "UtilityTypeID_"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0623\u0646\u0648\u0627\u0639\u0627\u0644\u0645\u0628\u0627\u0646\u064a'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0623\u0646\u0648\u0627\u0639 \u0627\u0644\u0645\u0628\u0627\u0646\u064a"}],
+    ["sfPrintWithBusy(table,{pdf:2,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u062e\u0637\u0627\u0628\u062a\u062c\u0631\u064a\u0628\u064a'}});", {"kind": "simplePrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u062e\u0637\u0627\u0628 \u062a\u062c\u0631\u064a\u0628\u064a"}],
+    ["constselectedRows=table.getSelectedRows();if(selectedRows.length===1){constrow=selectedRows[0];constrowId=row.p01||row.ActionID;constnid=row.p03||row.NationalID;if(!rowId){alert('\u062e\u0637\u0623:\u0644\u0627\u064a\u0645\u0643\u0646\u0627\u0644\u0639\u062b\u0648\u0631\u0639\u0644\u0649\u0645\u0639\u0631\u0641\u0627\u0644\u0633\u062c\u0644');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{rowId:rowId,NID:nid},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u062e\u0637\u0627\u0628\u0627\u064a\u0642\u0627\u0641\u0627\u0644\u062d\u0633\u0645'}});}", {"kind": "exitPrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u062e\u0637\u0627\u0628 \u0627\u064a\u0642\u0627\u0641 \u0627\u0644\u062d\u0633\u0645", "missingMessage": "\u062e\u0637\u0623: \u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0644\u0639\u062b\u0648\u0631 \u0639\u0644\u0649 \u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u062c\u0644"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0628\u064a\u0627\u0646\u0627\u062a\u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f\u064a\u0646'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f\u064a\u0646"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u062a\u0642\u0631\u064a\u0631\u0645\u062a\u0627\u0628\u0639\u0629\u0627\u0644\u0625\u0645\u0647\u0627\u0644'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u062a\u0642\u0631\u064a\u0631 \u0645\u062a\u0627\u0628\u0639\u0629 \u0627\u0644\u0625\u0645\u0647\u0627\u0644"}],
+    ["constselectedRows=table.getSelectedRows();if(selectedRows.length===1){constrow=selectedRows[0];constrowId=row.p01||row.ActionID;constassignPeriodId=row.p20||row.AssignPeriodID;if(!rowId){alert('\u062e\u0637\u0623:\u0644\u0627\u064a\u0645\u0643\u0646\u0627\u0644\u0639\u062b\u0648\u0631\u0639\u0644\u0649\u0645\u0639\u0631\u0641\u0627\u0644\u0633\u062c\u0644');return;}if(!assignPeriodId){alert('\u062e\u0637\u0623:\u0644\u0627\u064a\u0645\u0643\u0646\u0627\u0644\u0639\u062b\u0648\u0631\u0639\u0644\u0649\u0631\u0642\u0645\u0645\u062d\u0636\u0631\u0627\u0644\u062a\u062e\u0635\u064a\u0635');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{rowId:rowId,U:assignPeriodId},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0627\u0634\u0639\u0627\u0631\u0645\u0631\u0627\u062c\u0639\u0629'}});}", {"kind": "assignStatusPrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0627\u0634\u0639\u0627\u0631 \u0645\u0631\u0627\u062c\u0639\u0629", "missingMessage": "\u062e\u0637\u0623: \u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0644\u0639\u062b\u0648\u0631 \u0639\u0644\u0649 \u0645\u0639\u0631\u0641 \u0627\u0644\u0633\u062c\u0644", "missingPeriodMessage": "\u062e\u0637\u0623: \u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0644\u0639\u062b\u0648\u0631 \u0639\u0644\u0649 \u0631\u0642\u0645 \u0645\u062d\u0636\u0631 \u0627\u0644\u062a\u062e\u0635\u064a\u0635"}],
+    ["(function(){varu=window.waitingClassID_||'';sfPrintWithBusy(table,{pdf:1,extraParams:{U:u},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0633\u062c\u0644\u0627\u062a\u0627\u0646\u062a\u0638\u0627\u0631'}});})();", {"kind": "filterPrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0633\u062c\u0644\u0627\u062a \u0627\u0646\u062a\u0638\u0627\u0631", "valueKey": "waitingClassID_"}],
+    ["window.__sfTableActive?.closeModal();", {"kind": "close"}],
+    ["sfPrintWithBusy(table,{pdf:1,extraParams:{reportID:row.DeductListReportID},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0645\u0633\u064a\u0631\u0627\u0644\u062d\u0633\u0645'}});", {"kind": "reportPrint"}],
+    ["constd=document.getElementById('sf-audit-bills-drawer');constr=Number(d?.dataset.printResidentId);constb=Number(d?.dataset.printBuildingId);consts=Number(d?.dataset.printServiceId);constu=(newURLSearchParams(window.location.search).get('U')||document.querySelector('[name=NationalID]')?.value||'').trim();if(!r||!b||!s||!u){table.showToast('\u0628\u064a\u0627\u0646\u0627\u062a\u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f\u0623\u0648\u0627\u0644\u062a\u0642\u0631\u064a\u0631\u063a\u064a\u0631\u0645\u0643\u062a\u0645\u0644\u0629\u060c\u064a\u0631\u062c\u0649\u0625\u0639\u0627\u062f\u0629\u0627\u062e\u062a\u064a\u0627\u0631\u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f','error');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{U:u,printResidentID:r,printBuildingID:b,printServiceID:s},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0627\u0644\u0645\u0637\u0627\u0644\u0628\u0627\u062a\u0627\u0644\u0645\u0627\u0644\u064a\u0629'}});", {"kind": "auditPrint", "drawerId": "sf-audit-bills-drawer", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0627\u0644\u0645\u0637\u0627\u0644\u0628\u0627\u062a \u0627\u0644\u0645\u0627\u0644\u064a\u0629"}],
+    ["constd=document.getElementById('sf-audit-payments-drawer');constr=Number(d?.dataset.printResidentId);constb=Number(d?.dataset.printBuildingId);consts=Number(d?.dataset.printServiceId);constu=(newURLSearchParams(window.location.search).get('U')||document.querySelector('[name=NationalID]')?.value||'').trim();if(!r||!b||!s||!u){table.showToast('\u0628\u064a\u0627\u0646\u0627\u062a\u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f\u0623\u0648\u0627\u0644\u062a\u0642\u0631\u064a\u0631\u063a\u064a\u0631\u0645\u0643\u062a\u0645\u0644\u0629\u060c\u064a\u0631\u062c\u0649\u0625\u0639\u0627\u062f\u0629\u0627\u062e\u062a\u064a\u0627\u0631\u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f','error');return;}sfPrintWithBusy(table,{pdf:3,extraParams:{U:u,printResidentID:r,printBuildingID:b,printServiceID:s},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0627\u0644\u0633\u062f\u0627\u062f\u0627\u062a\u0627\u0644\u0645\u0627\u0644\u064a\u0629'}});", {"kind": "auditPrint", "drawerId": "sf-audit-payments-drawer", "pdf": 3, "title": "\u0637\u0628\u0627\u0639\u0629 \u0627\u0644\u0633\u062f\u0627\u062f\u0627\u062a \u0627\u0644\u0645\u0627\u0644\u064a\u0629"}],
+    ["constform=document.getElementById('custodyFilterForm');constquery=newURLSearchParams();['chassisNumber','generalNo','fromDate','toDate'].forEach(name=>{constvalue=form?.querySelector(`[name='${name}']`)?.value?.trim();if(value)query.set(name,value);});window.location.href='/Vehicle/Custody'+(query.toString()?'?'+query.toString():'');", {"kind": "custodyFilter"}],
+    ["window.location.href='/Vehicle/Custody';", {"kind": "custodyReset"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0628\u064a\u0627\u0646\u0627\u062a\u0627\u0644\u0639\u0647\u062f\u0627\u0644\u0646\u0634\u0637\u0629'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0639\u0647\u062f \u0627\u0644\u0646\u0634\u0637\u0629"}],
+    ["sfPrintWithBusy(table,{pdf:2,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0633\u062c\u0644\u0627\u0644\u0639\u0647\u062f'}});", {"kind": "simplePrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0633\u062c\u0644 \u0627\u0644\u0639\u0647\u062f"}],
+    ["sfOpenGeneralInsertModal", {"kind": "global", "name": "sfOpenGeneralInsertModal"}],
+    ["sfOpenGeneralEditModal", {"kind": "global", "name": "sfOpenGeneralEditModal"}],
+    ["sfOpenGeneralCloseModal", {"kind": "global", "name": "sfOpenGeneralCloseModal"}],
+    ["constselectedRows=table.getSelectedRows();if(selectedRows.length===1){constrow=selectedRows[0];constrowId=row.MaintOrdID||row.p01;if(!rowId){alert('\u062e\u0637\u0623:\u0644\u0627\u064a\u0645\u0643\u0646\u0627\u0644\u0639\u062b\u0648\u0631\u0639\u0644\u0649\u0645\u0639\u0631\u0641\u0623\u0645\u0631\u0627\u0644\u0635\u064a\u0627\u0646\u0629');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{rowId:rowId},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0646\u0645\u0648\u0630\u062c\u062a\u0641\u062a\u064a\u0634\u0648\u0635\u064a\u0627\u0646\u0629\u0627\u0644\u0645\u0639\u062f\u0627\u062a'}});}", {"kind": "maintPrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0646\u0645\u0648\u0630\u062c \u062a\u0641\u062a\u064a\u0634 \u0648\u0635\u064a\u0627\u0646\u0629 \u0627\u0644\u0645\u0639\u062f\u0627\u062a", "missingMessage": "\u062e\u0637\u0623: \u0644\u0627 \u064a\u0645\u0643\u0646 \u0627\u0644\u0639\u062b\u0648\u0631 \u0639\u0644\u0649 \u0645\u0639\u0631\u0641 \u0623\u0645\u0631 \u0627\u0644\u0635\u064a\u0627\u0646\u0629"}],
+    ["constf=document.getElementById('reportFilterForm');constm=f.querySelector('[name=\"month\"]');consty=f.querySelector('[name=\"year\"]');consturl=newURL(window.location.pathname,window.location.origin);if(m&&m.value)url.searchParams.set('month',m.value);if(y&&y.value)url.searchParams.set('year',y.value);window.location.href=url.toString();", {"kind": "maintFilter"}],
+    ["window.location.href=window.location.pathname;", {"kind": "maintReset"}],
+    ["sfPrintWithBusy(table,{pdf:2,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0633\u062c\u0644\u0637\u0644\u0628\u0627\u062a\u0627\u0644\u0635\u064a\u0627\u0646\u0629'}});", {"kind": "simplePrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0633\u062c\u0644 \u0637\u0644\u0628\u0627\u062a \u0627\u0644\u0635\u064a\u0627\u0646\u0629"}],
+    ["sfOpenClosePeriodicModal", {"kind": "global", "name": "sfOpenClosePeriodicModal"}],
+    ["sfOpenMoveGroupModal", {"kind": "global", "name": "sfOpenMoveGroupModal"}],
+    ["constselectedRows=table.getSelectedRows();if(selectedRows.length===1){constrow=selectedRows[0];constrowId=row.MaintOrdID||row.p01;if(!rowId){alert('\u062e\u0637\u0623');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{rowId:rowId},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0646\u0645\u0648\u0630\u062c\u062a\u0641\u062a\u064a\u0634\u0648\u0635\u064a\u0627\u0646\u0629\u0627\u0644\u0645\u0639\u062f\u0627\u062a'}});}", {"kind": "maintPrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0646\u0645\u0648\u0630\u062c \u062a\u0641\u062a\u064a\u0634 \u0648\u0635\u064a\u0627\u0646\u0629 \u0627\u0644\u0645\u0639\u062f\u0627\u062a", "missingMessage": "\u062e\u0637\u0623"}],
+    ["sfOpenScrapInsertModal", {"kind": "global", "name": "sfOpenScrapInsertModal"}],
+    ["constselectedRows=table.getSelectedRows();if(selectedRows.length===1){constrow=selectedRows[0];constrowId=row.ScrapID||row.scrapID||row.p01;if(!rowId){toastr.warning('\u062a\u0639\u0630\u0631\u062a\u062d\u062f\u064a\u062f\u0631\u0642\u0645\u0627\u0644\u0645\u062d\u0636\u0631');return;}sfPrintWithBusy(table,{pdf:2,extraParams:{rowId:rowId},busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0645\u062d\u0636\u0631\u0627\u0644\u0625\u062a\u0644\u0627\u0641'}});}", {"kind": "scrapPrint", "pdf": 2, "title": "\u0637\u0628\u0627\u0639\u0629 \u0645\u062d\u0636\u0631 \u0627\u0644\u0625\u062a\u0644\u0627\u0641", "missingMessage": "\u062a\u0639\u0630\u0631 \u062a\u062d\u062f\u064a\u062f \u0631\u0642\u0645 \u0627\u0644\u0645\u062d\u0636\u0631"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0628\u064a\u0627\u0646\u0627\u062a\u0627\u0644\u0645\u0631\u0643\u0628\u0627\u062a'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0631\u0643\u0628\u0627\u062a"}],
+    ["sfPrintWithBusy(table,{pdf:1,busy:{title:'\u0637\u0628\u0627\u0639\u0629\u0642\u0627\u0626\u0645\u0629\u0627\u0644\u0645\u062e\u0627\u0644\u0641\u0627\u062a'}});", {"kind": "simplePrint", "pdf": 1, "title": "\u0637\u0628\u0627\u0639\u0629 \u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0645\u062e\u0627\u0644\u0641\u0627\u062a"}]
+]);
+
+
+// S1523 Stage3B: bounded legacy callback dispatcher. No JS source evaluation.
+function sfRunApprovedTableClick(table, code, row, action) {
+    const key = String(code ?? "").replace(/\s+/g, "");
+    let rule = sfApprovedTableCodes.get(key);
+
+    // The only data-bearing legacy callback uses a JSON-encoded class/period identifier.
+    if (!rule) {
+        const variablePrint = /^sfPrintWithBusy\(table,\{pdf:3,extraParams:\{U:("(?:\\.|[^"\\])*"|null)\},busy:\{title:'(\u0637\u0628\u0627\u0639\u0629\u0645\u062d\u0636\u0631\u0627\u0644\u062a\u062e\u0635\u064a\u0635|\u0637\u0628\u0627\u0639\u0629\u0645\u062d\u0636\u0631\u062d\u0627\u0644\u0627\u062a\u0627\u0644\u062a\u062e\u0635\u064a\u0635)'\}\}\);?$/.exec(key);
+        if (variablePrint) {
+            const parsed = JSON.parse(variablePrint[1]);
+            if (typeof parsed !== "string" || parsed.length > 128) {
+                throw new Error("Invalid print filter");
+            }
+            const title = variablePrint[2] === "\u0637\u0628\u0627\u0639\u0629\u0645\u062d\u0636\u0631\u0627\u0644\u062a\u062e\u0635\u064a\u0635"
+                ? "\u0637\u0628\u0627\u0639\u0629 \u0645\u062d\u0636\u0631 \u0627\u0644\u062a\u062e\u0635\u064a\u0635"
+                : "\u0637\u0628\u0627\u0639\u0629 \u0645\u062d\u0636\u0631 \u062d\u0627\u0644\u0627\u062a \u0627\u0644\u062a\u062e\u0635\u064a\u0635";
+            rule = { kind: "periodPrint", pdf: 3, title, value: parsed };
+        }
+    }
+    if (!rule) throw new Error("Unsupported table callback");
+
+    const doPrint = (cfg) => {
+        if (typeof sfPrintWithBusy !== "function") {
+            throw new Error("Print helper unavailable");
+        }
+        sfPrintWithBusy(table, cfg);
+    };
+    const selected = () => {
+        const rows = table.getSelectedRows();
+        return Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+    };
+
+    switch (rule.kind) {
+        case "simplePrint":
+            doPrint({ pdf: rule.pdf, busy: { title: rule.title } });
+            return true;
+        case "filterPrint":
+            doPrint({ pdf: rule.pdf, extraParams: { U: window[rule.valueKey] || "" }, busy: { title: rule.title } });
+            return true;
+        case "periodPrint":
+            doPrint({ pdf: rule.pdf, extraParams: { U: rule.value }, busy: { title: rule.title } });
+            return true;
+        case "exitPrint": {
+            const r = selected(); if (!r) return true;
+            const rowId = r.p01 || r.ActionID;
+            const nid = r.p03 || r.NationalID;
+            if (!rowId) { alert(rule.missingMessage); return true; }
+            doPrint({ pdf: rule.pdf, extraParams: { rowId, NID: nid }, busy: { title: rule.title } });
+            return true;
+        }
+        case "assignStatusPrint": {
+            const r = selected(); if (!r) return true;
+            const rowId = r.p01 || r.ActionID;
+            const assignPeriodId = r.p20 || r.AssignPeriodID;
+            if (!rowId) { alert(rule.missingMessage); return true; }
+            if (!assignPeriodId) { alert(rule.missingPeriodMessage); return true; }
+            doPrint({ pdf: rule.pdf, extraParams: { rowId, U: assignPeriodId }, busy: { title: rule.title } });
+            return true;
+        }
+        case "maintPrint": {
+            const r = selected(); if (!r) return true;
+            const rowId = r.MaintOrdID || r.p01;
+            if (!rowId) { alert(rule.missingMessage); return true; }
+            doPrint({ pdf: rule.pdf, extraParams: { rowId }, busy: { title: rule.title } });
+            return true;
+        }
+        case "scrapPrint": {
+            const r = selected(); if (!r) return true;
+            const rowId = r.ScrapID || r.scrapID || r.p01;
+            if (!rowId) { window.toastr?.warning?.(rule.missingMessage); return true; }
+            doPrint({ pdf: rule.pdf, extraParams: { rowId }, busy: { title: rule.title } });
+            return true;
+        }
+        case "reportPrint":
+            if (!row) throw new Error("Missing report row");
+            doPrint({ pdf: 1, extraParams: { reportID: row.DeductListReportID }, busy: { title: "\u0637\u0628\u0627\u0639\u0629 \u0645\u0633\u064a\u0631 \u0627\u0644\u062d\u0633\u0645" } });
+            return true;
+        case "auditPrint": {
+            const d = document.getElementById(rule.drawerId);
+            const r = Number(d?.dataset.printResidentId);
+            const b = Number(d?.dataset.printBuildingId);
+            const s = Number(d?.dataset.printServiceId);
+            const u = (
+                new URLSearchParams(window.location.search).get("U") ||
+                document.querySelector("[name=NationalID]")?.value || ""
+            ).trim();
+            if (!r || !b || !s || !u) {
+                table.showToast("\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f \u0623\u0648 \u0627\u0644\u062a\u0642\u0631\u064a\u0631 \u063a\u064a\u0631 \u0645\u0643\u062a\u0645\u0644\u0629\u060c \u064a\u0631\u062c\u0649 \u0625\u0639\u0627\u062f\u0629 \u0627\u062e\u062a\u064a\u0627\u0631 \u0627\u0644\u0645\u0633\u062a\u0641\u064a\u062f", "error");
+                return true;
+            }
+            doPrint({ pdf: rule.pdf, extraParams: { U: u, printResidentID: r, printBuildingID: b, printServiceID: s }, busy: { title: rule.title } });
+            return true;
+        }
+        case "global": {
+            // Only predefined function names appear in the rule table.
+            const fn = window[rule.name];
+            if (typeof fn !== "function") throw new Error("Action function unavailable");
+            fn(row || null, action, table);
+            return true;
+        }
+        case "close":
+            window.__sfTableActive?.closeModal?.();
+            return true;
+        case "custodyFilter": {
+            const form = document.getElementById("custodyFilterForm");
+            const query = new URLSearchParams();
+            ["chassisNumber", "generalNo", "fromDate", "toDate"].forEach(name => {
+                const value = form?.querySelector(`[name='${name}']`)?.value?.trim();
+                if (value) query.set(name, value);
+            });
+            window.location.href = "/Vehicle/Custody" + (query.toString() ? "?" + query.toString() : "");
+            return true;
+        }
+        case "custodyReset":
+            window.location.href = "/Vehicle/Custody";
+            return true;
+        case "maintFilter": {
+            const f = document.getElementById("reportFilterForm");
+            const m = f.querySelector('[name="month"]');
+            const y = f.querySelector('[name="year"]');
+            const url = new URL(window.location.pathname, window.location.origin);
+            if (m && m.value) url.searchParams.set("month", m.value);
+            if (y && y.value) url.searchParams.set("year", y.value);
+            window.location.href = url.toString();
+            return true;
+        }
+        case "maintReset":
+            window.location.href = window.location.pathname;
+            return true;
+        default:
+            throw new Error("Unknown approved table callback type");
+    }
+}
+
     const register = () => {
         Alpine.data("sfTable", (cfg) => ({
 
@@ -1985,6 +2154,54 @@
                 this._toolbarActionCache = items;
                 return this._toolbarActionCache;
             },
+
+            isToolbarSelectionBlocked(action) {
+
+                if (!(action.requireSelection ?? action.RequireSelection))
+                    return false;
+
+                const count = this.selectedKeys?.size || 0;
+                const meta = action.meta ?? action.Meta ?? {};
+
+                // Preserve existing selection behavior.
+                if (
+                    this.singleSelect ||
+                    !this.selectable ||
+                    meta.batchEnabled !== true
+                ) {
+                    return count !== 1;
+                }
+
+                const min = Number(
+                    action.minSelection ?? action.MinSelection ?? 1
+                );
+
+                const max = Number(
+                    action.maxSelection ?? action.MaxSelection ?? 1
+                );
+
+                const batchMax = Number(
+                    meta.batchMaxSelection ?? 100
+                );
+
+                if (
+                    !Number.isInteger(min) ||
+                    !Number.isInteger(max) ||
+                    !Number.isInteger(batchMax) ||
+                    min < 1 ||
+                    max < min ||
+                    batchMax < 2 ||
+                    batchMax > 100
+                ) {
+                    return true;
+                }
+
+                return count < min ||
+                    count > max ||
+                    count > batchMax;
+            },
+
+
             toolbarButtonActions() {
                 if (this._toolbarButtonActionCache) return this._toolbarButtonActionCache;
                 this._toolbarButtonActionCache = this.toolbarActionEntries()
@@ -2112,6 +2329,7 @@
             selectAll: false,
             modal: {
                 open: false,
+                isPrintBusy: false,
                 title: "",
                 message: "",
                 messageClass: "",
@@ -2120,8 +2338,13 @@
                 html: "",
                 action: null,
                 loading: false,
+                isSubmitting: false,
                 error: null
             },
+
+            // Keep the legacy timed submit lock available as a fallback, but
+            // use the request-bound lock by default.
+            useSafeModalSubmitLock: true,
 
             // Style rules
             styleRules: Array.isArray(cfg.styleRules) ? cfg.styleRules : [],
@@ -2663,7 +2886,8 @@
                 });
 
                 document.addEventListener('change', async (e) => {
-                    const parentSelect = e.target.closest('select');
+                    // A parent can also be a hidden field prefilled from the selected row (e.g. currentDSDID_FK).
+                    const parentSelect = e.target.closest('select, input[type="hidden"]');
                     if (!parentSelect) return;
 
                     const parentName = parentSelect.name;
@@ -2672,7 +2896,20 @@
                     const form = parentSelect.closest('form');
                     if (!form) return;
 
-                    const dependentSelects = form.querySelectorAll(`select[data-depends-on="${parentName}"]`);
+                    const dependentSelects = Array.from(
+                        form.querySelectorAll('select[data-depends-on]')
+                    ).filter(dependentSelect => {
+                        const multiFields = dependentSelect.getAttribute('data-depends-on-fields');
+
+                        if (multiFields) {
+                            return multiFields
+                                .split(',')
+                                .map(x => x.trim())
+                                .includes(parentName);
+                        }
+
+                        return dependentSelect.getAttribute('data-depends-on') === parentName;
+                    });
 
                     for (const dependentSelect of dependentSelects) {
                         const dependsUrl = dependentSelect.getAttribute('data-depends-url');
@@ -2680,8 +2917,57 @@
 
                         const parentValue = parentSelect.value;
 
+                        // ألصق كود تعدد الحقول هنا
+                        const multiFields = dependentSelect.getAttribute('data-depends-on-fields');
+
+                        if (multiFields) {
+                            const fieldNames = multiFields.split(',').map(x => x.trim()).filter(Boolean);
+
+                            const filterValues = fieldNames.map(fieldName => {
+                                const source = form.querySelector(`[name="${fieldName}"]`);
+                                return source ? source.value : "";
+                            });
+
+                            if (filterValues.some(value => !value || value === '-1' || value === '-99999')) {
+                                dependentSelect.innerHTML =
+                                    '<option value="-1">الرجاء اختيار نوع المسير والسنة والشهر</option>';
+                                continue;
+                            }
+
+                            const originalHtml = dependentSelect.innerHTML;
+                            dependentSelect.innerHTML = '<option value="-1">جاري التحميل...</option>';
+                            dependentSelect.disabled = true;
+
+                            try {
+                                const url =
+                                    `${dependsUrl}${dependsUrl.includes('?') ? '&' : '?'}FilterValues=${encodeURIComponent(filterValues.join(','))}`;
+
+                                const response = await fetch(url, { credentials: 'same-origin' });
+                                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                                const data = await response.json();
+                                dependentSelect.innerHTML = '';
+
+                                for (const item of data) {
+                                    const option = document.createElement('option');
+                                    option.value = item.value;
+                                    option.textContent = item.text;
+                                    dependentSelect.appendChild(option);
+                                }
+                            } catch {
+                                dependentSelect.innerHTML = '<option value="-1">تعذر تحميل المسيرات</option>';
+                            } finally {
+                                dependentSelect.disabled = false;
+                            }
+
+                            continue;
+                        }
+
+                        // هذا الكود القديم يبقى بعد الإضافة كما هو
                         if (!parentValue || parentValue === '-1') {
                             dependentSelect.innerHTML = '<option value="-1">الرجاء الاختيار</option>';
+                            // Clear lists further down the chain too (e.g. section after department).
+                            dependentSelect.dispatchEvent(new Event('change', { bubbles: true }));
                             continue;
                         }
 
@@ -2708,6 +2994,15 @@
                                 dependentSelect.innerHTML = '<option value="-1">لا توجد خيارات متاحة</option>';
                             }
 
+                            // Edit forms: select the value saved on the row, once its option exists.
+                            const pending = dependentSelect.dataset.pendingValue;
+                            if (pending !== undefined) {
+                                delete dependentSelect.dataset.pendingValue;
+                                if (Array.from(dependentSelect.options).some(o => o.value === pending)) {
+                                    dependentSelect.value = pending;
+                                }
+                            }
+
                             if (dependentSelect.classList.contains('js-select2')) {
                                 const modalEl = dependentSelect.closest('.sf-modal') || document.body;
 
@@ -2727,93 +3022,279 @@
                         } finally {
                             dependentSelect.disabled = false;
                         }
+
+                        // Pass the change down the chain so the next list reloads (or clears).
+                        dependentSelect.dispatchEvent(new Event('change', { bubbles: true }));
                     }
                 });
             },
 
             async load() {
-                this.loading = true;
-                this.error = null;
-                try {
+    this.loading = true;
+    this.error = null;
 
-                    if (this.serverPaging) {
-                        const body = {
-                            Component: "Table",
-                            SpName: this.spName,
-                            Operation: this.operation,
-                            Paging: { Page: this.page, Size: this.pageSize },
-                            Params: {
-                                q: this.q || null,
-                                sortField: this.sort.field || null,
-                                sortDir: this.sort.dir || "asc",
-                                columnFilters: this.columnFilters || {},
-                                advancedFilters: this.advancedFilters || []
-                            }
-                        };
-                        const json = await this.postJson(this.endpoint, body);
+    try {
 
-                        this.rows = Array.isArray(json?.data) ? json.data : [];
-                        this.invalidateRowCaches();
+        // لا يتم استدعاء /smart/execute بدون Stored Procedure صالح
+        const hasSpName =
+            typeof this.spName === "string" &&
+            this.spName.trim().length > 0;
 
-                        const total = json?.total ?? json?.count ?? json?.Total ?? json?.Count ?? null;
+        if (this.serverPaging) {
 
-                        if (total == null) {
-                            this.total = this.rows.length;
-                            this.pages = 1;
-                            this.page = 1;
-                        } else {
-                            this.total = Number(total) || 0;
-                            this.pages = Math.max(1, Math.ceil(this.total / this.pageSize));
-                            this.page = Math.min(this.page, this.pages);
-                        }
+            // لا يوجد SP: استخدم البيانات المحملة من الـController فقط
+            if (!hasSpName) {
 
-                        this.allRows = [];
-                        this.filteredRows = [];
-                        this.invalidateRowCaches();
+                this.rows = Array.isArray(this.initialRows)
+                    ? [...this.initialRows]
+                    : [];
 
-                        this.savePreferences();
-                        this.updateSelectAllState();
-                        return;
-                    }
+                this.allRows = [];
+                this.filteredRows = [];
 
-                    if (this.allRows.length === 0) {
-                        if (this.clientSideMode && Array.isArray(this.initialRows) && this.initialRows.length > 0) {
-                            this.allRows = this.initialRows;
-                        } else {
-                            const body = {
-                                Component: "Table",
-                                SpName: this.spName,
-                                Operation: this.operation,
-                                Paging: { Page: 1, Size: 1000000 }
-                            };
+                this.invalidateRowCaches();
 
-                            const json = await this.postJson(this.endpoint, body);
-                            this.allRows = Array.isArray(json?.data) ? json.data : [];
-                        }
-                        this.invalidateRowCaches();
-                    }
+                this.total = this.rows.length;
+                this.pages = Math.max(
+                    1,
+                    Math.ceil(this.total / this.pageSize)
+                );
 
-                    this.applyFiltersAndSort();
+                this.page = Math.min(
+                    Math.max(1, this.page),
+                    this.pages
+                );
 
-                } catch (e) {
-                    const msg = String(e?.message || "");
-                    if (msg.includes("لايوجد بيانات")) {
-                        this.rows = [];
-                        this.allRows = [];
-                        this.filteredRows = [];
-                        this.invalidateRowCaches();
-                        this.total = 0;
-                        this.pages = 1;
-                        this.page = 1;
-                        this.error = null;
-                        return;
-                    }
-                    this.error = msg || "خطأ في تحميل البيانات";
-                } finally {
-                    this.loading = false;
+                this.savePreferences();
+                this.updateSelectAllState();
+
+                return;
+            }
+
+            const body = {
+                Component: "Table",
+                SpName: this.spName,
+                Operation: this.operation,
+                Paging: {
+                    Page: this.page,
+                    Size: this.pageSize
+                },
+                Params: {
+                    q: this.q || null,
+                    sortField: this.sort.field || null,
+                    sortDir: this.sort.dir || "asc",
+                    columnFilters: this.columnFilters || {},
+                    advancedFilters: this.advancedFilters || []
                 }
+            };
 
-            },
+            const json = await this.postJson(
+                this.endpoint,
+                body
+            );
+
+            this.rows = Array.isArray(json?.data)
+                ? json.data
+                : [];
+
+            this.invalidateRowCaches();
+
+            const total =
+                json?.total ??
+                json?.count ??
+                json?.Total ??
+                json?.Count ??
+                null;
+
+            if (total == null) {
+                this.total = this.rows.length;
+                this.pages = 1;
+                this.page = 1;
+            } else {
+                this.total = Number(total) || 0;
+
+                this.pages = Math.max(
+                    1,
+                    Math.ceil(this.total / this.pageSize)
+                );
+
+                this.page = Math.min(
+                    this.page,
+                    this.pages
+                );
+            }
+
+            this.allRows = [];
+            this.filteredRows = [];
+
+            this.invalidateRowCaches();
+
+            this.savePreferences();
+            this.updateSelectAllState();
+
+            return;
+        }
+
+        if (this.allRows.length === 0) {
+
+            if (
+                this.clientSideMode &&
+                Array.isArray(this.initialRows) &&
+                this.initialRows.length > 0
+            ) {
+                this.allRows = [...this.initialRows];
+            }
+
+            // لا يوجد SP:
+            // حتى initialRows الفارغة تعتبر نتيجة صحيحة
+            else if (!hasSpName) {
+                this.allRows = Array.isArray(this.initialRows)
+                    ? [...this.initialRows]
+                    : [];
+            }
+
+            // يوجد SP فعلي فقط عندها يسمح باستدعاء Endpoint
+            else {
+                const body = {
+                    Component: "Table",
+                    SpName: this.spName,
+                    Operation: this.operation,
+                    Paging: {
+                        Page: 1,
+                        Size: 1000000
+                    }
+                };
+
+                const json = await this.postJson(
+                    this.endpoint,
+                    body
+                );
+
+                this.allRows = Array.isArray(json?.data)
+                    ? json.data
+                    : [];
+            }
+
+            this.invalidateRowCaches();
+        }
+
+        this.applyFiltersAndSort();
+
+    } catch (e) {
+
+        const msg = String(e?.message || "");
+
+        if (msg.includes("لايوجد بيانات")) {
+
+            this.rows = [];
+            this.allRows = [];
+            this.filteredRows = [];
+
+            this.invalidateRowCaches();
+
+            this.total = 0;
+            this.pages = 1;
+            this.page = 1;
+            this.error = null;
+
+            return;
+        }
+
+        this.error = msg || "خطأ في تحميل البيانات";
+
+    } finally {
+
+        this.loading = false;
+    }
+},
+
+
+
+
+
+            // async load() {
+            //     this.loading = true;
+            //     this.error = null;
+            //     try {
+
+            //         if (this.serverPaging) {
+            //             const body = {
+            //                 Component: "Table",
+            //                 SpName: this.spName,
+            //                 Operation: this.operation,
+            //                 Paging: { Page: this.page, Size: this.pageSize },
+            //                 Params: {
+            //                     q: this.q || null,
+            //                     sortField: this.sort.field || null,
+            //                     sortDir: this.sort.dir || "asc",
+            //                     columnFilters: this.columnFilters || {},
+            //                     advancedFilters: this.advancedFilters || []
+            //                 }
+            //             };
+            //             const json = await this.postJson(this.endpoint, body);
+
+            //             this.rows = Array.isArray(json?.data) ? json.data : [];
+            //             this.invalidateRowCaches();
+
+            //             const total = json?.total ?? json?.count ?? json?.Total ?? json?.Count ?? null;
+
+            //             if (total == null) {
+            //                 this.total = this.rows.length;
+            //                 this.pages = 1;
+            //                 this.page = 1;
+            //             } else {
+            //                 this.total = Number(total) || 0;
+            //                 this.pages = Math.max(1, Math.ceil(this.total / this.pageSize));
+            //                 this.page = Math.min(this.page, this.pages);
+            //             }
+
+            //             this.allRows = [];
+            //             this.filteredRows = [];
+            //             this.invalidateRowCaches();
+
+            //             this.savePreferences();
+            //             this.updateSelectAllState();
+            //             return;
+            //         }
+
+            //         if (this.allRows.length === 0) {
+            //             if (this.clientSideMode && Array.isArray(this.initialRows) && this.initialRows.length > 0) {
+            //                 this.allRows = this.initialRows;
+            //             } else {
+            //                 const body = {
+            //                     Component: "Table",
+            //                     SpName: this.spName,
+            //                     Operation: this.operation,
+            //                     Paging: { Page: 1, Size: 1000000 }
+            //                 };
+
+            //                 const json = await this.postJson(this.endpoint, body);
+            //                 this.allRows = Array.isArray(json?.data) ? json.data : [];
+            //             }
+            //             this.invalidateRowCaches();
+            //         }
+
+            //         this.applyFiltersAndSort();
+
+            //     } catch (e) {
+            //         const msg = String(e?.message || "");
+            //         if (msg.includes("لايوجد بيانات")) {
+            //             this.rows = [];
+            //             this.allRows = [];
+            //             this.filteredRows = [];
+            //             this.invalidateRowCaches();
+            //             this.total = 0;
+            //             this.pages = 1;
+            //             this.page = 1;
+            //             this.error = null;
+            //             return;
+            //         }
+            //         this.error = msg || "خطأ في تحميل البيانات";
+            //     } finally {
+            //         this.loading = false;
+            //     }
+
+            // },
 
             // Data loading and filtering
             applyFiltersAndSort() {
@@ -3295,6 +3776,7 @@
                 this.modal.messageClass = "";
                 this.modal.messageIcon = "";
                 this.modal.messageIsHtml = false;
+                this.modal.isSubmitting = false;
                 this.modal.loading = false;
                 this.modal.error = null;
                 const defaultCount = 1;
@@ -3873,23 +4355,79 @@
                     const confirmText = action.confirmText ?? action.ConfirmText ?? "";
                     if (confirmText && !confirm(confirmText)) return;
 
+
+                    const openAccordionModalFlag = !!(
+                        action.openAccordionModal ?? action.OpenAccordionModal
+                    );
+                    if (openAccordionModalFlag) {
+                        const accordionId = String(
+                            action.accordionId ?? action.AccordionId ?? ""
+                        ).trim().replace(/^#/, "");
+
+                        const accordionMeta = action.meta ?? action.Meta ?? {};
+                        const selectionCount = this.selectedKeys?.size || 0;
+
+                        if (
+                            requireSelection &&
+                            accordionMeta.batchAccordionEnabled === true &&
+                            selectionCount > 1
+                        ) {
+
+                            if (
+                                this.singleSelect ||
+                                !this.selectable ||
+                                selectionCount > 100
+                            ) {
+                                this.showToast("التحديد الجماعي غير مسموح", "error");
+                                return;
+                            }
+
+                            const selectedRows = this.getSelectedRows();
+
+                            if (selectedRows.length !== selectionCount) {
+                                this.showToast("تعذر قراءة جميع السجلات المحددة", "error");
+                                return;
+                            }
+
+                            const ids = selectedRows.map(
+                                item => sfBatchValidateId(item[this.rowIdField])
+                            );
+
+                            if (new Set(ids).size !== selectionCount) {
+                                this.showToast("يوجد تكرار في السجلات المحددة", "error");
+                                return;
+                            }
+
+                            if (!window.SmartAccordion?.openModal?.(
+                                accordionId,
+                                selectedRows
+                            )) {
+                                this.showToast("تعذر فتح سجل التفاصيل", "error");
+                            }
+
+                            return;
+                        }
+
+                        const selectedRow = row ?? this.getSelectedRowFromCurrentData?.() ?? null;
+                        if (!selectedRow) {
+                            this.showToast("يرجى اختيار السداد المطلوب أولاً", "error");
+                            return;
+                        }
+                        if (!window.SmartAccordion?.openModal?.(accordionId, selectedRow)) {
+                            this.showToast("تعذر فتح سجل التفاصيل", "error");
+                        }
+                        return;
+                    }
+
+
+
                     const clickJs = action.onClickJs ?? action.OnClickJs ?? "";
                     if (clickJs && String(clickJs).trim()) {
                         try {
                             const code = String(clickJs).trim();
 
-                            const isFnCallOrName = /^[a-zA-Z_$][\w$]*(\s*\(.*\))?$/.test(code);
-                            if (isFnCallOrName) {
-                                const fnName = code.split("(")[0].trim();
-                                const fn = window?.[fnName];
-                                if (typeof fn === "function") {
-                                    fn(row || null, action, this);
-                                    return;
-                                }
-                            }
-
-                            const runner = new Function("row", "action", "table", code);
-                            runner(row || null, action, this);
+                            // Only audited callbacks may run: no arbitrary source evaluation.
+                            sfRunApprovedTableClick(this, code, row || null, action);
                             return;
 
                         } catch (err) {
@@ -3903,8 +4441,53 @@
                         if (beforeJs && String(beforeJs).trim()) {
                             try {
                                 const code = String(beforeJs).trim();
-                                const runner = new Function("table", "act", "row", code);
-                                runner(this, action, row || null);
+                                const normalized = code.replace(/\s+/g, " ").trim();
+const knownBeforeOpen = {
+    request: "var r = row || table.getSelectedRows?.()[0]; var fs = act.openForm \u0026\u0026 act.openForm.fields; if (fs \u0026\u0026 r) { fs.forEach(function(f) { if (f.name === \u0027p02\u0027) f.value = \u0027\u0027; if (f.name === \u0027p03\u0027) f.value = r.currentDSDID_FK || r[\u0027currentDSDID_FK\u0027] || \u0027\u0027; if (f.name === \u0027p04\u0027) f.value = \u0027\u0027; if (f.name === \u0027p05\u0027) f.value = \u0027\u0027; }); }",
+    respond: "var r = row || table.getSelectedRows?.()[0]; var fs = act.openForm \u0026\u0026 act.openForm.fields; if (fs \u0026\u0026 r) { fs.forEach(function(f) { if (f.name === \u0027p01\u0027) f.value = r.openClarificationRequestID || r[\u0027openClarificationRequestID\u0027] || \u0027\u0027; if (f.name === \u0027p02\u0027) f.value = \u0027\u0027; }); }",
+    child: "var rows = table.getSelectedRows(); if (rows \u0026\u0026 rows.length === 1) { var r = rows[0]; var fs = act.openForm \u0026\u0026 act.openForm.fields; if (fs) { fs.forEach(function(f) { if (f.name === \u0027p02\u0027) f.value = r.serviceID_FK || r[\u0027serviceID_FK\u0027] || \u0027\u0027; if (f.name === \u0027p10\u0027) f.value = r.currentDSDID_FK || r[\u0027currentDSDID_FK\u0027] || \u0027\u0027; }); } }"
+};
+const form = action.openForm ?? action.OpenForm ?? null;
+const formId = form?.formId ?? form?.FormId ?? "";
+const fields = form?.fields ?? form?.Fields ?? null;
+
+if (normalized === "sfRouteEditForm(table, act);") {
+    if (typeof sfRouteEditForm !== "function") {
+        throw new Error("sfRouteEditForm is not registered");
+    }
+    sfRouteEditForm(this, action);
+} else if (normalized === knownBeforeOpen.request && formId === "requestClarificationForm") {
+    const r = row || this.getSelectedRows?.()[0];
+    if (fields && r) {
+        fields.forEach(function (f) {
+            if (f.name === "p02") f.value = "";
+            if (f.name === "p03") f.value = r.currentDSDID_FK || r["currentDSDID_FK"] || "";
+            if (f.name === "p04") f.value = "";
+            if (f.name === "p05") f.value = "";
+        });
+    }
+} else if (normalized === knownBeforeOpen.respond && formId === "respondClarificationForm") {
+    const r = row || this.getSelectedRows?.()[0];
+    if (fields && r) {
+        fields.forEach(function (f) {
+            if (f.name === "p01") f.value = r.openClarificationRequestID || r["openClarificationRequestID"] || "";
+            if (f.name === "p02") f.value = "";
+        });
+    }
+} else if (normalized === knownBeforeOpen.child && formId === "childTicketForm") {
+    const rows = this.getSelectedRows();
+    if (rows && rows.length === 1) {
+        const r = rows[0];
+        if (fields) {
+            fields.forEach(function (f) {
+                if (f.name === "p02") f.value = r.serviceID_FK || r["serviceID_FK"] || "";
+                if (f.name === "p10") f.value = r.currentDSDID_FK || r["currentDSDID_FK"] || "";
+            });
+        }
+    }
+} else {
+    throw new Error("Unsupported modal callback");
+}
 
                             } catch (err) {
                                 this.showToast("فشل تجهيز المودال", "error");
@@ -3920,6 +4503,249 @@
                         await this.openModal(action, row || null);
                         return;
                     }
+
+
+                    
+                    // SmartDrawer - optional action.
+                    // Existing Modal behavior remains unchanged.
+                    const openDrawerFlag = !!(
+                        action.openDrawer ?? action.OpenDrawer
+                    );
+
+                    if (openDrawerFlag) {
+                        const drawerId = String(
+                            action.drawerId ?? action.DrawerId ?? ""
+                        ).trim().replace(/^#/, "");
+
+                        if (!drawerId || !window.SmartDrawer) {
+                            this.showToast(
+                                "إعدادات اللوحة الجانبية غير مكتملة",
+                                "error"
+                            );
+                            return;
+                        }
+
+                        const beforeJs =
+                            action.onBeforeOpenJs ??
+                            action.OnBeforeOpenJs ?? "";
+
+                        if (beforeJs && String(beforeJs).trim()) {
+                            try {
+                                const normalized = String(beforeJs).replace(/\s+/g, "");
+const supportedDrawer =
+    drawerId === "sf-audit-bills-drawer" ||
+    drawerId === "sf-audit-payments-drawer";
+
+const expected =
+    "constd=document.getElementById('" + drawerId + "');" +
+    "if(d&&row){" +
+    "d.dataset.printResidentId=String(row.p02??'');" +
+    "d.dataset.printServiceId=String(row.p03??'');" +
+    "d.dataset.printBuildingId=String(row.p05??'');" +
+    "}";
+
+if (!supportedDrawer || normalized !== expected) {
+    throw new Error("Unsupported drawer callback");
+}
+
+const d = document.getElementById(drawerId);
+if (d && row) {
+    d.dataset.printResidentId = String(row.p02 ?? "");
+    d.dataset.printServiceId = String(row.p03 ?? "");
+    d.dataset.printBuildingId = String(row.p05 ?? "");
+}
+                            } catch (err) {
+                                this.showToast(
+                                    "فشل تجهيز اللوحة الجانبية",
+                                    "error"
+                                );
+                                return;
+                            }
+                        }
+
+                        if (action.__cancelOpen) {
+                            this.showToast(
+                                "لا يوجد إجراء لاحق لهذه الحالة",
+                                "error"
+                            );
+                            return;
+                        }
+
+                        
+                            
+                        const paramMap =
+                            action.drawerParamMap ??
+                            action.DrawerParamMap ??
+                            {};
+                        
+                        let drawerContext = row || null;
+                        
+                        if (Object.keys(paramMap).length > 0) {
+                            if (!row) {
+                                this.showToast("تعذر تحديد بيانات الصف", "error");
+                                return;
+                            }
+                        
+                            drawerContext = {};
+                        
+                            for (const [paramName, fieldName] of Object.entries(paramMap)) {
+                                const key = String(paramName).trim();
+                                const field = String(fieldName).trim();
+                        
+                                if (!key || !field || row[field] == null || row[field] === "") {
+                                    this.showToast("معاملات اللوحة الجانبية غير مكتملة", "error");
+                                    return;
+                                }
+                        
+                                drawerContext[key] = row[field];
+                            }
+                        }
+                        
+                        
+                        const opened = window.SmartDrawer.open(drawerId, drawerContext);
+                        
+                        if (!opened) {
+                            this.showToast("تعذر فتح اللوحة الجانبية", "error");
+                            return;
+                        }
+
+                        
+const drawerElement = document.getElementById(drawerId);
+
+const titleElement =
+    drawerElement?.querySelector(".sf-drawer-title");
+
+const subtitleElement =
+    drawerElement?.querySelector(".sf-drawer-subtitle");
+
+const titleTemplate =
+    action.drawerTitleTemplate ?? action.DrawerTitleTemplate;
+
+const subtitleTemplate =
+    action.drawerSubtitleTemplate ?? action.DrawerSubtitleTemplate;
+
+// المصدر: الصف المحدد في الجدول الرئيسي، وليس DrawerParamMap.
+const formatDrawerText = (template) => {
+    return String(template).replace(/\{([^{}]+)\}/g, (_, field) => {
+        const value = row?.[field.trim()];
+        return value === null || value === undefined || value === ""
+            ? "—"
+            : String(value);
+    });
+};
+
+if (titleElement) {
+    titleElement.dataset.defaultText ??= titleElement.textContent;
+
+    titleElement.textContent = titleTemplate
+        ? formatDrawerText(titleTemplate)
+        : titleElement.dataset.defaultText;
+}
+
+if (subtitleElement) {
+    subtitleElement.dataset.defaultText ??= subtitleElement.textContent;
+
+    subtitleElement.textContent = subtitleTemplate
+        ? formatDrawerText(subtitleTemplate)
+        : subtitleElement.dataset.defaultText;
+}
+
+                        
+                        const meta = action.meta ?? action.Meta;
+                        const request = meta?.extraRequest;
+                        const endpoint = meta?.extraEndpoint;
+                        
+                        // لا نحمل بيانات إلا إذا كان الإجراء مهيأ للتحميل الإضافي.
+                        if (!request || !endpoint) return;
+                        
+                        const drawer = document.getElementById(drawerId);
+                        const host = drawer?.querySelector('[x-data^="sfTable("]');
+                        const table = host && window.Alpine?.$data(host);
+                        
+                        if (!table) {
+                            this.showToast("تعذر العثور على جدول اللوحة الجانبية", "error");
+                            return;
+                        }
+                        
+                        // منع استجابة قديمة من استبدال بيانات اختيار أحدث.
+                        const loadId = (drawer.__sfLoadId || 0) + 1;
+                        drawer.__sfLoadId = loadId;
+                        
+                        // إزالة بيانات المستفيد السابق فورًا.
+                        table.clearSelection?.();
+                        table.q = "";
+                        table.page = 1;
+                        table.initialRows = [];
+                        table.allRows = [];
+                        table.rows = [];
+                        table.filteredRows = [];
+                        table.error = null;
+                        table.loading = true;
+                        table.invalidateRowCaches?.();
+                        table.applyFiltersAndSort();
+                        
+                        try {
+                            const token = window.getRequestVerificationToken?.();
+                        
+                            if (!token) {
+                                throw new Error("Anti-Forgery Token missing");
+                            }
+                        
+                            const response = await fetch(endpoint, {
+                                method: "POST",
+                                credentials: "same-origin",
+                                headers: {
+                                    "Content-Type": "application/json",
+                                    "X-Requested-With": "XMLHttpRequest",
+                                    "RequestVerificationToken": token
+                                },
+                                body: JSON.stringify({
+                                    pageName_: request.pageName_,
+                                    ActionType: request.ActionType,
+                                    tableIndex: request.tableIndex ?? 0,
+                                    parameters: drawerContext
+                                })
+                            });
+                        
+                            if (!response.ok) {
+                                throw new Error(`HTTP ${response.status}`);
+                            }
+                        
+                            const result = await response.json();
+                        
+                            if (result.success !== true) {
+                                throw new Error("فشل تحميل السجلات");
+                            }
+                        
+                            const rows = result.table?.rows;
+                        
+                            if (!Array.isArray(rows)) {
+                                throw new Error("صيغة بيانات الجدول غير صحيحة");
+                            }
+                        
+                            if (drawer.__sfLoadId !== loadId) return;
+                        
+                            table.initialRows = rows;
+                            table.allRows = [...rows];
+                            table.invalidateRowCaches?.();
+                            table.applyFiltersAndSort();
+                        
+                        } catch (error) {
+                            if (drawer.__sfLoadId === loadId) {
+                                table.error = "تعذر تحميل بيانات اللوحة الجانبية";
+                                this.showToast(table.error, "error");
+                                console.error("SmartDrawer data load failed:", error.message);
+                            }
+                        } finally {
+                            if (drawer.__sfLoadId === loadId) {
+                                table.loading = false;
+                            }
+                        }
+                        
+                        return;
+                        
+                    }
+
 
                     const saveSp = action.saveSp ?? action.SaveSp ?? "";
                     if (saveSp) {
@@ -3964,6 +4790,13 @@
             },
 
             async openModal(action, row) {
+                let batchSetup = null;
+                this.modal.__sfBatchToken = null;
+
+                this.modal.fromDrawer =
+                    !!this.$el?.closest?.('[data-sf-drawer]');
+                this.modal.isPrintBusy = false;
+
                 this.modal.open = true;
                 window.__sfTableActive = this;
 
@@ -4914,13 +5747,205 @@
                         const baseForm = action.openForm ?? action.OpenForm;
                         const meta = action.meta ?? action.Meta ?? {};
 
+                        // Generic opt-in batch processing
+                        let batchContext = null;
+
+                        if (meta.batchEnabled === true) {
+
+                            const selectedCount = this.selectedKeys?.size || 0;
+
+                            if (selectedCount > 1) {
+
+                                try {
+
+                                    if (this.singleSelect || !this.selectable)
+                                        throw new Error("الجدول لا يدعم التحديد المتعدد");
+
+                                    if (meta.batchIdField !== this.rowIdField)
+                                        throw new Error("معرف السجل لا يتوافق مع إعدادات الجدول");
+
+                                    const selectedRows = this.getSelectedRows();
+
+                                    const guardResult = this.evalGuards(action);
+
+                                    if (!guardResult.allowed)
+                                        throw new Error(
+                                            guardResult.message || "العملية غير مسموحة"
+                                        );
+
+                                    batchContext = sfBatchValidateSelection(
+                                        selectedRows,
+                                        selectedCount,
+                                        meta
+                                    );
+
+                                    row = selectedRows[0];
+
+                                } catch (err) {
+
+                                    this.closeModal();
+
+                                    this.showToast(
+                                        err.message || "تعذر تجهيز العملية الجماعية",
+                                        "error"
+                                    );
+
+                                    return;
+                                }
+
+                                // Temporary safety guard until batch rendering is completed.
+                                // this.closeModal();
+                                // this.showToast("العملية الجماعية غير مفعلة حاليًا", "error");
+                                // return;
+                            }
+                        }
+
                         const formToRender = JSON.parse(JSON.stringify(baseForm));
+
+                        
+                        
+                        const formParamMap =
+                            meta.formParamMap ?? meta.FormParamMap ?? {};
+                        
+                        let formRow = row;
+                        
+                        // ربط عام للحقول - يعمل فقط عند تعريف formParamMap
+                        if (
+                            formParamMap &&
+                            typeof formParamMap === "object" &&
+                            !Array.isArray(formParamMap) &&
+                            Object.keys(formParamMap).length > 0
+                        ) {
+                            const selectedRow =
+                                row ?? this.getSelectedRowFromCurrentData?.() ?? null;
+                        
+                            if (!selectedRow) {
+                                this.showToast("يرجى اختيار سجل أولاً", "error");
+                                this.closeModal();
+                                return;
+                            }
+                        
+                            formRow = { ...selectedRow };
+                        
+                            for (const [targetField, sourceField] of Object.entries(formParamMap)) {
+                        
+                                const target = String(targetField).trim();
+                                const source = String(sourceField).trim();
+                                const value = selectedRow[source];
+                        
+                                if (
+                                    !target ||
+                                    !source ||
+                                    ["__proto__", "constructor", "prototype"].includes(target) ||
+                                    value === undefined ||
+                                    value === null ||
+                                    (typeof value === "string" && !value.trim())
+                                ) {
+                                    this.showToast(
+                                        "تعذر قراءة الحقل المطلوب: " + source,
+                                        "error"
+                                    );
+                        
+                                    this.closeModal();
+                                    return;
+                                }
+                        
+                                formRow[target] = value;
+                            }
+                        }
+
+                        // Prepare the generic batch form.
+                        if (batchContext !== null) {
+
+                            try {
+
+                                if (
+                                    (meta.dynamicFieldsByRow ??
+                                        meta.DynamicFieldsByRow) === true
+                                ) {
+                                    throw new Error(
+                                        "الحقول الديناميكية حسب السجل غير مدعومة في العملية الجماعية حاليًا"
+                                    );
+                                }
+
+                                const batchManagedFields = new Set([
+                                    meta.batchSourceField,
+                                    meta.batchTotalField,
+                                    meta.batchAvailableField,
+                                    meta.batchJsonField1,
+                                    meta.batchJsonField2
+                                ].filter(Boolean));
+
+                                const commonFields = Array.isArray(meta.batchRequireSameFields)
+                                    ? meta.batchRequireSameFields
+                                    : [];
+
+                                // Prevent using a value from the first row
+                                // unless it is shared by all selected records.
+                                for (const [target, source] of Object.entries(formParamMap)) {
+
+                                    if (batchManagedFields.has(target))
+                                        continue;
+
+                                    if (!commonFields.includes(source)) {
+                                        throw new Error(
+                                            "يجب تعريف الحقل المشترك ضمن إعدادات العملية الجماعية: " +
+                                            source
+                                        );
+                                    }
+                                }
+
+                                const prepared = sfBatchPrepareForm(
+                                    formToRender,
+                                    formRow,
+                                    batchContext,
+                                    meta
+                                );
+
+                                // Generate the form using the existing renderer.
+                                const batchHtml = this.generateFormHtml(
+                                    prepared.form,
+                                    prepared.rowData
+                                );
+
+                                if (!batchHtml.startsWith("<form "))
+                                    throw new Error("تعذر تجهيز النموذج الجماعي");
+
+                                const token = crypto.randomUUID();
+
+                                batchSetup = {
+                                    token,
+                                    context: batchContext,
+                                    config: meta
+                                };
+
+                                this.modal.__sfBatchToken = token;
+
+                                this.modal.html = batchHtml.replace(
+                                    "<form ",
+                                    `<form data-sf-batch="1" data-sf-batch-token="${token}" inert `
+                                );
+
+                            } catch (err) {
+
+                                this.closeModal();
+
+                                this.showToast(
+                                    err.message || "تعذر تجهيز النموذج الجماعي",
+                                    "error"
+                                );
+
+                                return;
+                            }
+                        }
 
                         const isDynamicFields = (meta.dynamicFieldsByRow ?? meta.DynamicFieldsByRow) === true;
 
-                        if (!isDynamicFields || !row) {
-                            this.modal.html = this.generateFormHtml(formToRender, row);
-                        } else {
+                        if (batchContext === null && (!isDynamicFields || !row)) {
+
+                            this.modal.html = this.generateFormHtml(formToRender, formRow);
+
+                        } else if (batchContext === null) {
                             const targetField = String(meta.dynamicFieldsField ?? meta.DynamicFieldsField ?? "").trim();
                             const rawMap = meta.dynamicFieldsMap ?? meta.DynamicFieldsMap ?? null;
                             const defaultFields = meta.dynamicFieldsDefault ?? meta.DynamicFieldsDefault ?? null;
@@ -4952,7 +5977,7 @@
                                 formToRender.Fields = defaultFields;
                             }
 
-                            this.modal.html = this.generateFormHtml(formToRender, row);
+                            this.modal.html = this.generateFormHtml(formToRender, formRow);
                         }
                     }
 
@@ -5012,12 +6037,69 @@
                     }
 
                     this.$nextTick(() => {
-                        this.initModalScripts?.();
+
+                        let batchModal = null;
+
+                        if (batchSetup) {
+
+                            try {
+
+                                if (
+                                    !this.modal.open ||
+                                    this.modal.__sfBatchToken !== batchSetup.token
+                                ) {
+                                    return;
+                                }
+
+                                const forms = document.querySelectorAll(
+                                    `form[data-sf-batch="1"][data-sf-batch-token="${batchSetup.token}"]`
+                                );
+
+                                if (forms.length !== 1)
+                                    throw new Error("تعذر العثور على النموذج الجماعي");
+
+                                const batchForm = forms[0];
+
+                                batchModal = batchForm.closest(".sf-modal");
+
+                                if (!batchModal)
+                                    throw new Error("نافذة العملية الجماعية غير متاحة");
+
+                                sfBatchBindSubmission(
+                                    batchForm,
+                                    batchSetup.context,
+                                    batchSetup.config,
+                                    this,
+                                    action
+                                );
+
+                                this.initModalScripts(batchForm);
+
+                                batchForm.inert = false;
+
+                            } catch (err) {
+
+                                this.closeModal();
+
+                                this.showToast(
+                                    err.message || "تعذر تهيئة النموذج الجماعي",
+                                    "error"
+                                );
+
+                                return;
+                            }
+
+                        } else {
+
+                            this.initModalScripts?.();
+
+                        }
 
                         try {
                             const metas = resolveMetas();
 
                             const modalEl =
+                                batchModal ||
                                 document.querySelector(".sf-modal") ||
                                 this.$el?.querySelector?.(".sf-modal");
 
@@ -5043,6 +6125,7 @@
                         }
 
                         const modalEl =
+                            batchModal ||
                             document.querySelector(".sf-modal") ||
                             this.$el?.querySelector?.(".sf-modal");
 
@@ -5053,6 +6136,31 @@
                         }
 
                         const form = modalEl.querySelector("form");
+
+                        // Dependent lists load their options from the server, so a value from the edited row
+                        // cannot be selected yet: keep it and pick it once the options arrive.
+                        if (row) {
+                            form?.querySelectorAll('select[data-depends-on]').forEach(dependentSelect => {
+                                const saved = row[dependentSelect.name];
+                                if (saved !== null && saved !== undefined && String(saved).trim() !== '') {
+                                    dependentSelect.dataset.pendingValue = String(saved).trim();
+                                }
+                            });
+                        }
+
+                        // Prefilled parents (a hidden field like currentDSDID_FK, or a select filled from the row)
+                        // never raise "change" by themselves, so load their dependent lists now. Lists that
+                        // depend on another dependent list load in turn once their parent is filled.
+                        const prefilledParents = new Set();
+                        form?.querySelectorAll('select[data-depends-on]').forEach(dependentSelect => {
+                            const parentName = dependentSelect.getAttribute('data-depends-on');
+                            const parent = form.querySelector(`[name="${parentName}"]`);
+                            if (!parent || parent.matches('select[data-depends-on]')) return;
+                            if (parent.value && parent.value !== '-1' && parent.value !== '-99999') {
+                                prefilledParents.add(parent);
+                            }
+                        });
+                        prefilledParents.forEach(parent => parent.dispatchEvent(new Event('change', { bubbles: true })));
 
                         const saveBtn =
                             form?.querySelector(".sf-modal-btn-save") ||
@@ -5136,20 +6244,23 @@
 
                                 btn.__saving = true;
                                 btn.__originalText = btn.textContent;
+                                btn.__originalDisabled = btn.disabled;
 
                                 btn.disabled = true;
                                 btn.classList.add("opacity-60", "pointer-events-none");
                                 btn.textContent = "جاري الحفظ ..";
 
                                 clearTimeout(btn.__restoreTimer);
-                                btn.__restoreTimer = setTimeout(() => {
-                                    if (this.modal?.open) {
-                                        btn.disabled = false;
-                                        btn.classList.remove("opacity-60", "pointer-events-none");
-                                        btn.textContent = btn.__originalText || "حفظ";
-                                        btn.__saving = false;
-                                    }
-                                }, 15000);
+                                if (!this.useSafeModalSubmitLock) {
+                                    btn.__restoreTimer = setTimeout(() => {
+                                        if (this.modal?.open) {
+                                            btn.disabled = false;
+                                            btn.classList.remove("opacity-60", "pointer-events-none");
+                                            btn.textContent = btn.__originalText || "حفظ";
+                                            btn.__saving = false;
+                                        }
+                                    }, 15000);
+                                }
                             });
 
                             form.addEventListener("invalid", (e) => {
@@ -5637,6 +6748,7 @@
 
             // Modal lifecycle
             closeModal() {
+                if (this.modal.isSubmitting) return;
 
                 if (this.__printHandle && typeof this.__printHandle.cancel === "function") {
                     this.__printHandle.cancel();
@@ -5644,6 +6756,7 @@
                 }
                 if (window.__sfPrintSession?.active) window.__sfPrintSession.canceled = true;
 
+                this.modal.isPrintBusy = false;
                 this.modal.open = false;
                 this.modal.html = "";
                 this.modal.action = null;
@@ -5652,6 +6765,7 @@
                 this.modal.messageClass = "";
                 this.modal.messageIcon = "";
                 this.modal.messageIsHtml = false;
+                this.modal.isSubmitting = false;
 
                 this.modal.extraPage = 1;
                 this.modal.extraQuery = "";
@@ -5673,17 +6787,41 @@
                 const method = formConfig.method || "POST";
                 const action = formConfig.actionUrl || "#";
 
+                const csrfToken =
+                    document.querySelector('meta[name="request-verification-token"]')?.content || "";
+
                 let html = `<form id="${formId}" method="${method}" action="${action}" class="sf-modal-form">`;
+
+                if (csrfToken) {
+                    html += `
+            <input type="hidden"
+                   name="__RequestVerificationToken"
+                   value="${this.escapeHtml(csrfToken)}">
+        `;
+                }
+
                 html += `<div class="grid grid-cols-12 gap-4">`;
 
                 (formConfig.fields || []).forEach(field => {
+
+                    // يتم توليد Antiforgery token مركزيًا أعلاه
+                    if (
+                        String(field?.name || "").trim().toLowerCase() ===
+                        "__requestverificationtoken".toLowerCase()
+                    ) {
+                        return;
+                    }
+
                     if (field.isHidden || field.type === "hidden") {
-                        const value = rowData ? (rowData[field.name] || field.value || "") : (field.value || "");
-                        const extraButtonText = field.extraButtonText ?? field.ExtraButtonText ?? "";
-                        const extraButtonSlot = field.extraButtonSlot ?? field.ExtraButtonSlot ?? "";
-                        const extraButtonClass = field.extraButtonClass ?? field.ExtraButtonClass ?? "btn btn-info";
-                        const hasExtraButton = !!(extraButtonText && extraButtonSlot);
-                        html += `<input type="hidden" name="${this.escapeHtml(field.name)}" value="${this.escapeHtml(value)}">`;
+                        const value = rowData
+                            ? (rowData[field.name] || field.value || "")
+                            : (field.value || "");
+
+                        html += `
+                <input type="hidden"
+                       name="${this.escapeHtml(field.name)}"
+                       value="${this.escapeHtml(value)}">
+            `;
                     } else {
                         html += this.generateFieldHtml(field, rowData);
                     }
@@ -5691,41 +6829,67 @@
 
                 if (formConfig.buttons && formConfig.buttons.length > 0) {
                     html += `<div class="col-span-12 flex justify-end gap-2 mt-4">`;
+
                     formConfig.buttons.forEach(btn => {
                         if (btn.show !== false) {
                             const btnType = btn.type || "button";
 
                             const isCancel =
                                 btn.isCancel === true ||
-                                btn.role === 'cancel' ||
+                                btn.role === "cancel" ||
                                 (btn.text && (
-                                    btn.text === 'إلغاء' ||
-                                    btn.text === 'الغاء' ||
-                                    btn.text.toLowerCase() === 'cancel'
+                                    btn.text === "إلغاء" ||
+                                    btn.text === "الغاء" ||
+                                    btn.text.toLowerCase() === "cancel"
                                 ));
 
-                            const extraClasses = isCancel ? ' sf-modal-cancel' : '';
-                            const btnClass = `btn btn-${btn.color || 'secondary'}${extraClasses}`;
+                            const extraClasses = isCancel ? " sf-modal-cancel" : "";
+                            const submitClass = btnType === "submit" ? " sf-modal-btn-save" : "";
+                            const btnClass = `btn btn-${btn.color || "secondary"}${extraClasses}${submitClass}`;
                             const icon = btn.icon ? `<i class="${btn.icon}"></i> ` : "";
 
-                            const onClick = (!isCancel && btn.type !== 'submit') ? (btn.onClickJs || "") : "";
+                            const onClick =
+                                (!isCancel && btn.type !== "submit")
+                                    ? (btn.onClickJs || "")
+                                    : "";
 
-                            html += `<button type="${btnType}" class="${btnClass}" ${onClick ? `onclick="${onClick}"` : ""}>${icon}${btn.text}</button>`;
+                            html += `
+                    <button type="${btnType}"
+                            class="${btnClass}"
+                            ${btnType === "submit" ? ':disabled="modal.isSubmitting" :class="{ \'opacity-60 pointer-events-none\': modal.isSubmitting }"' : ""}
+                            ${onClick ? `onclick="${onClick}"` : ""}>
+                        ${icon}${btn.text}
+                    </button>
+                `;
                         }
                     });
+
                     html += `</div>`;
                 } else {
 
                     html += `<div class="col-span-12 flex justify-end gap-2 mt-4 sf-modal-actions">`;
 
-                    html += `<button type="submit" class="btn btn-success sf-modal-btn-save"></i>تنفيذ</button>`;
+                    html += `
+            <button type="submit"
+                    class="btn btn-success sf-modal-btn-save"
+                    :disabled="modal.isSubmitting"
+                    :class="{ 'opacity-60 pointer-events-none': modal.isSubmitting }">
+                تنفيذ
+            </button>
+        `;
 
-                    html += `<button type="button" class="btn btn-secondary sf-modal-btn-cancel sf-modal-cancel">إلغاء</button>`;
+                    html += `
+            <button type="button"
+                    class="btn btn-secondary sf-modal-btn-cancel sf-modal-cancel">
+                إلغاء
+            </button>
+        `;
 
                     html += `</div>`;
-
                 }
+
                 html += `</div></form>`;
+
                 return html;
             },
 
@@ -5891,6 +7055,7 @@
                 (rootEl || document)
                     .querySelectorAll("input.js-date")
                     .forEach(el => {
+                        if (el.readOnly) return;
                         if (el._flatpickr) return;
                         flatpickr(el, {
                             locale: flatpickr.l10ns.ar,
@@ -5941,9 +7106,31 @@
                         pattern = 'pattern="[\\u0600-\\u06FF\\s]+"';
                         break;
 
+                    case "arabicnum":
+                        oninput = `oninput="this.value=this.value.replace(/[^\\u0600-\\u06FF0-9\\s]/g,'')"`;
+                        pattern = 'pattern="[\\u0600-\\u06FF0-9\\s]+"';
+                        break;
+
+
+                    case "arabicnumdash":
+                        oninput = `oninput="this.value=this.value.replace(/[^\\u0600-\\u06FF0-9\\s-]/g,'')"`;
+                        pattern = 'pattern="[\\u0600-\\u06FF0-9\\s-]+"';
+                        break;
+
                     case "english":
                         oninput = `oninput="this.value=this.value.replace(/[^A-Za-z\\s]/g,'')"`;
                         pattern = 'pattern="[A-Za-z\\s]+"';
+                        break;
+
+                    case "englishnum":
+                        oninput = `oninput="this.value=this.value.replace(/[^A-Za-z0-9\\s]/g,'')"`;
+                        pattern = 'pattern="[A-Za-z0-9\\s]+"';
+                        break;
+
+
+                    case "englishnumdash":
+                        oninput = `oninput="this.value=this.value.replace(/[^A-Za-z0-9\\s-]/g,'')"`;
+                        pattern = 'pattern="[A-Za-z0-9\\s-]+"';
                         break;
 
                     case "numeric":
@@ -5956,10 +7143,7 @@
                         pattern = 'pattern="[A-Za-z0-9\\s]+"';
                         break;
 
-                    case "arabicnum":
-                        oninput = `oninput="this.value=this.value.replace(/[^\\u0600-\\u06FF0-9\\s]/g,'')"`;
-                        pattern = 'pattern="[\\u0600-\\u06FF0-9\\s]+"';
-                        break;
+                    
 
                     case "engsentence":
                         oninput = `oninput="this.value=this.value.replace(/[^A-Za-z0-9\\s.,!?'"()-]/g,'')"`;
@@ -6061,7 +7245,7 @@
                         fieldHtml = `
 <div class="form-group ${colCss}">
     <label class="block text-sm font-medium text-gray-700 mb-1">
-        ${this.escapeHtml(field.label)}
+        ${this.escapeHtml(field.label)}${this.fieldHint(field)}
         ${field.required ? '<span class="text-red-500">*</span>' : ''}
     </label>
     <div class="sf-field-wrap">
@@ -6182,7 +7366,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                           <label class="block text-sm font-medium text-gray-700 mb-1">
-                            ${this.escapeHtml(field.label)}
+                            ${this.escapeHtml(field.label)}${this.fieldHint(field)}
                             ${val(field.required, field.Required, false) ? '<span class="text-red-500">*</span>' : ''}
                           </label>
 
@@ -6275,7 +7459,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
                             </label>
                             <textarea
                                 name="${this.escapeHtml(field.name)}"
@@ -6298,12 +7482,44 @@
                     case "select": {
                         let options = "";
 
-                        options += `<option value="" disabled ${!value ? "selected" : ""}>${this.escapeHtml(field.placeholder || "الرجاء الاختيار")}</option>`;
+                        const isReadonlySelect = !!(field.readonly ?? field.Readonly);
+                        const fieldName = this.escapeHtml(field.name);
+                        const selectNameAttr = isReadonlySelect ? "" : `name="${fieldName}"`;
+                        const selectDisabledAttr = isReadonlySelect ? "disabled" : disabled;
+                        const readonlyValueInput = isReadonlySelect
+                            ? `<input type="hidden" name="${fieldName}" value="${this.escapeHtml(value)}" />`
+                            : "";
 
-                        (field.options || []).forEach(opt => {
+                        const sourceOptions = field.options || field.Options || [];
+
+                        const isNoOptionsMarker = opt => {
+                            const v = String(opt.value ?? opt.Value ?? "").trim();
+                            const t = String(opt.text ?? opt.Text ?? "").trim();
+
+                            return v === "-1" && /^لا\s*توجد/u.test(t);
+                        };
+
+                        const validOptions = sourceOptions.filter(
+                            opt => !isNoOptionsMarker(opt)
+                        );
+
+                        const hasValidSelection = validOptions.some(
+                            opt => String(opt.value ?? opt.Value ?? "") === String(value)
+                        );
+
+                        const emptyMarker = sourceOptions.find(isNoOptionsMarker);
+
+                        const placeholderText = validOptions.length === 0
+                            ? (emptyMarker?.text ?? emptyMarker?.Text ?? "لا توجد خيارات")
+                            : (field.placeholder || "الرجاء الاختيار");
+
+                        options += `<option value="" disabled ${!hasValidSelection ? "selected" : ""}>${this.escapeHtml(placeholderText)}</option>`;
+
+                        validOptions.forEach(opt => {
                             const optValue = opt.value ?? opt.Value ?? "";
                             const optText = opt.text ?? opt.Text ?? "";
                             const selected = String(value) === String(optValue) ? "selected" : "";
+
                             options += `<option value="${this.escapeHtml(optValue)}" ${selected}>${this.escapeHtml(optText)}</option>`;
                         });
 
@@ -6323,6 +7539,11 @@
                         }
                         const onChangeAttr = onChangeHandler ? `onchange="${this.escapeHtml(onChangeHandler)}"` : "";
                         const dependsOnAttr = field.dependsOn ? `data-depends-on="${this.escapeHtml(field.dependsOn)}"` : "";
+
+                        const dependsOnFieldsAttr = field.dependsOnFields
+                            ? `data-depends-on-fields="${this.escapeHtml(field.dependsOnFields)}"`
+                            : "";
+
                         const dependsUrlAttr = field.dependsUrl ? `data-depends-url="${this.escapeHtml(field.dependsUrl)}"` : "";
 
                         const useSelect2 = !!(field.select2 ?? field.Select2);
@@ -6341,17 +7562,19 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${(field.required ?? field.Required) ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${(field.required ?? field.Required) ? '<span class="text-red-500">*</span>' : ''}
                             </label>
 
                             <div class="sf-select-wrap">
+                                ${readonlyValueInput}
                                 <select
-                                    name="${this.escapeHtml(field.name)}"
+                                    ${selectNameAttr}
                                     class="sf-modal-input sf-modal-select ${select2Class}"
                                     ${required}
-                                    ${disabled}
+                                    ${selectDisabledAttr}
                                     ${onChangeAttr}
                                     ${dependsOnAttr}
+                                    ${dependsOnFieldsAttr}
                                     ${dependsUrlAttr}
                                     ${s2MinAttr}
                                     ${s2PhAttr}
@@ -6375,7 +7598,7 @@
                                        ${checked} ${required} ${disabled}
                                        class="rounded border-gray-300 text-blue-600 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50">
                                 <span class="ml-2 text-sm text-gray-700">
-                                    ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                    ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
                                 </span>
                             </label>
                             ${field.helpText ? `<p class="mt-1 text-xs text-gray-500">${this.escapeHtml(field.helpText)}</p>` : ''}
@@ -6400,7 +7623,7 @@
                         fieldHtml = `
                             <div class="form-group ${colCss}">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    ${this.escapeHtml(field.label)}
+                                    ${this.escapeHtml(field.label)}${this.fieldHint(field)}
                                     ${field.required ? '<span class="text-red-500">*</span>' : ''}
                                 </label>
 
@@ -6463,7 +7686,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
                             </label>
 
                             <div class="sf-field-wrap">
@@ -6521,7 +7744,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
                             </label>
                             <div class="sf-field-wrap">
                                 ${iconHtml}
@@ -6635,7 +7858,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
                             </label>
 
                             <div class="sf-field-wrap">
@@ -6675,7 +7898,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
 
                             </label>
                             <input type="text" name="${this.escapeHtml(field.name)}"
@@ -6691,7 +7914,7 @@
                         fieldHtml = `
                         <div class="form-group ${colCss}">
                             <label class="block text-sm font-medium text-gray-700 mb-1">
-                                ${this.escapeHtml(field.label)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
+                                ${this.escapeHtml(field.label)}${this.fieldHint(field)} ${field.required ? '<span class="text-red-500">*</span>' : ''}
 
                             </label>
                             <input type="text" name="${this.escapeHtml(field.name)}"
@@ -6722,8 +7945,9 @@
                 return `col-span-12 ${raw}`;
             },
 
-            initModalScripts() {
-                const form = this.$el.querySelector('.sf-modal form');
+            initModalScripts(batchForm = null) {
+                const form = batchForm || this.$el.querySelector('.sf-modal form');
+
                 if (form) {
 
                     form.querySelectorAll("[required]").forEach(input => {
@@ -6750,13 +7974,75 @@
                         });
                     });
 
-                    form.addEventListener('submit', (e) => {
-                        e.preventDefault();
-                        this.saveModalChanges();
-                    });
+                    // Generic opt-in batch submission.
+                    if (form.dataset.sfBatch === "1") {
 
+                        if (!form.__sfBatchNativeListenerBound) {
+
+                            form.__sfBatchNativeListenerBound = true;
+
+                            form.addEventListener('submit', (e) => {
+
+                                if (
+                                    typeof form.__sfBatchSubmit !== "function" ||
+                                    !form.__sfBatchSubmit(e)
+                                ) {
+                                    e.preventDefault();
+                                    e.stopImmediatePropagation();
+                                }
+
+                            });
+                        }
+
+                    } else {
+
+                        // Original submission behavior.
+                        form.addEventListener('submit', (e) => {
+                            e.preventDefault();
+                            this.saveModalChanges();
+                        });
+
+                    }
                 }
             },
+
+
+
+            // initModalScripts() {
+            //     const form = this.$el.querySelector('.sf-modal form');
+            //     if (form) {
+
+            //         form.querySelectorAll("[required]").forEach(input => {
+            //             if (!input.value) {
+            //                 input.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //             }
+
+            //             input.addEventListener("invalid", function () {
+            //                 this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //             });
+
+            //             input.addEventListener("input", function () {
+            //                 this.setCustomValidity("");
+            //                 if (!this.checkValidity()) {
+            //                     this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //                 }
+            //             });
+
+            //             input.addEventListener("change", function () {
+            //                 this.setCustomValidity("");
+            //                 if (!this.checkValidity()) {
+            //                     this.setCustomValidity("الرجاء تعبئة هذا الحقل");
+            //                 }
+            //             });
+            //         });
+
+            //         form.addEventListener('submit', (e) => {
+            //             e.preventDefault();
+            //             this.saveModalChanges();
+            //         });
+
+            //     }
+            // },
 
             // Dependent dropdowns
             setupDependentDropdowns(form) {
@@ -6828,7 +8114,99 @@
                 });
             },
 
-            async saveModalChanges() {
+            saveModalChanges() {
+                return this.useSafeModalSubmitLock
+                    ? this.saveModalChangesSafe()
+                    : this.saveModalChangesLegacy();
+            },
+
+            async saveModalChangesSafe() {
+                if (!this.modal.action || this.modal.isSubmitting) return;
+
+                const form = this.$el.querySelector('.sf-modal form');
+                if (!form) return;
+
+                const submitControls = Array.from(
+                    form.querySelectorAll('.sf-modal-btn-save, button[type="submit"], input[type="submit"]')
+                );
+                const previousSubmitState = submitControls.map(control => ({
+                    control,
+                    disabled: control.__originalDisabled ?? control.disabled,
+                    html: control.tagName === "BUTTON" ? control.innerHTML : null,
+                    value: control.tagName === "INPUT" ? control.value : null
+                }));
+
+                const lockSubmitControls = () => {
+                    submitControls.forEach(control => {
+                        control.disabled = true;
+                        if (control.tagName === "BUTTON") {
+                            control.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> جاري التنفيذ...';
+                        } else {
+                            control.value = "جاري التنفيذ...";
+                        }
+                    });
+                };
+
+                const restoreSubmitControls = () => {
+                    previousSubmitState.forEach(state => {
+                        clearTimeout(state.control.__restoreTimer);
+                        state.control.disabled = state.disabled;
+                        if (state.html !== null) state.control.innerHTML = state.html;
+                        if (state.value !== null) state.control.value = state.value;
+                        state.control.__saving = false;
+                        delete state.control.__originalDisabled;
+                    });
+                };
+
+                this.modal.isSubmitting = true;
+                this.modal.error = null;
+                lockSubmitControls();
+
+                try {
+                    const formData = this.serializeForm(form);
+                    const result = await this.executeSpStrict(
+                        this.modal.action.saveSp,
+                        this.modal.action.saveOp || (this.modal.action.isEdit ? "update" : "insert"),
+                        formData
+                    );
+
+                    if (!result) {
+                        throw new Error("لم تصل نتيجة واضحة من الخادم");
+                    }
+
+                    try {
+                        if (this.serverPaging) {
+                            await this.load();
+                        } else {
+                            const saved = result.data || result.row || result.item || null;
+                            const id = (saved && saved[this.rowIdField]) ?? formData[this.rowIdField];
+
+                            if (saved) {
+                                const idx = this.allRows.findIndex(r => r[this.rowIdField] == id);
+                                if (idx >= 0) this.allRows[idx] = { ...this.allRows[idx], ...saved };
+                                else this.allRows.unshift(saved);
+                                this.invalidateRowCaches();
+                            }
+
+                            this.applyFiltersAndSort();
+                        }
+                    } catch (refreshError) {
+                        this.showToast("تمت العملية بنجاح، وتعذر تحديث الجدول تلقائياً", "warning");
+                    }
+
+                    this.modal.isSubmitting = false;
+                    this.closeModal();
+                    this.clearSelection();
+                } catch (e) {
+                    this.showToast("⚠️ " + (e.message || "فشل العملية"), "error");
+                    if (e.server?.errors) this.applyServerErrors(e.server.errors);
+
+                    this.modal.isSubmitting = false;
+                    restoreSubmitControls();
+                }
+            },
+
+            async saveModalChangesLegacy() {
                 if (!this.modal.action) return;
 
                 const form = this.$el.querySelector('.sf-modal form');
@@ -7042,6 +8420,18 @@
 
                     return null;
                 }
+            },
+
+            async executeSpStrict(spName, operation, params) {
+                const body = {
+                    Component: "Form",
+                    SpName: spName,
+                    Operation: operation,
+                    Params: params || {}
+                };
+                const result = await this.postJson(this.endpoint, body);
+                if (result?.message) this.showToast(result.message, "success");
+                return result;
             },
 
             async postJson(url, body) {
@@ -7309,6 +8699,16 @@
                     .replace(/'/g, "&#039;");
             },
 
+            // Info icon with a hover hint next to a modal field label (same look as the table header hint).
+            fieldHint(field) {
+                const tip = field?.tooltip ?? field?.Tooltip;
+                if (!tip) return "";
+                const t = this.escapeHtml(tip);
+                return ` <span class="sf-field-hint" tabindex="0" role="note" title="${t}" aria-label="${t}"
+                    style="display:inline-flex;align-items:center;opacity:.8;font-size:.8rem;cursor:help;margin-inline-start:.25rem;"
+                    onclick="event.preventDefault();event.stopPropagation();"><i class="fa-solid fa-circle-info" aria-hidden="true"></i></span>`;
+            },
+
             // Toast notifications
             showToast(message, type = 'info') {
                 const toast = document.createElement('div');
@@ -7350,7 +8750,7 @@
                     borderRadius: '6px',
                     color: 'white',
                     background: bg,
-                    zIndex: '99999',
+                    zIndex: '2147483647',
                     fontSize: '0.95rem',
                     fontWeight: '500',
                     boxShadow: '0 6px 18px rgba(0,0,0,0.2)',
@@ -7412,6 +8812,7 @@
             showBusyPrint(message = "جاري تجهيز البيانات للطباعة...", opts = {}) {
                 const isHtml = (opts.isHtml === true);
 
+                this.modal.isPrintBusy = true;
                 this.modal.open = true;
                 window.__sfTableActive = this;
                 window.__sfTableLastActive = this;
@@ -7433,6 +8834,7 @@
             hideBusyPrint() {
                 this.modal.loading = false;
                 this.modal.open = false;
+                this.modal.isPrintBusy = false;
             },
 
             bindPrintListenerOnce() {
@@ -7565,6 +8967,649 @@
         };
 
     };
+
+
+    // SmartTable - Generic opt-in batch processing helpers.
+
+    function sfBatchCents(raw) {
+        const text = String(raw ?? "").trim();
+
+        if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(text))
+            throw new Error("أدخل مبلغًا صحيحًا");
+
+        const [whole, fraction = ""] = text.split(".");
+
+        return Number(whole) * 100 +
+            Number(fraction.padEnd(2, "0"));
+    }
+
+    function sfBatchMoney(cents) {
+        return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+    }
+
+    function sfBatchValidateId(value) {
+        if (typeof value === "number" && !Number.isSafeInteger(value))
+            throw new Error("معرف السجل غير دقيق");
+
+        const id = String(value ?? "");
+
+        if (!/^[1-9]\d{0,18}$/.test(id) ||
+            (id.length === 19 && id > "9223372036854775807"))
+            throw new Error("معرف السجل غير صحيح");
+
+        return id;
+    }
+
+    function sfBatchValidateSelection(rows, count, config) {
+        const idField = config?.batchIdField;
+        const amountField = config?.batchAmountField;
+
+        const sameFields = Array.isArray(config?.batchRequireSameFields)
+            ? config.batchRequireSameFields
+            : [];
+
+        const maxSelection = Number(config?.batchMaxSelection ?? 100);
+
+        if (!idField || !amountField)
+            throw new Error("إعدادات العملية الجماعية غير مكتملة");
+
+        if (!Number.isInteger(maxSelection) ||
+            maxSelection < 2 || maxSelection > 100)
+            throw new Error("حد التحديد غير صحيح");
+
+        if (!Array.isArray(rows) ||
+            rows.length !== count ||
+            count < 2 ||
+            count > maxSelection)
+            throw new Error("عدد السجلات المحددة غير صحيح");
+
+        const seen = new Set();
+
+        const items = rows.map(row => {
+            const id = sfBatchValidateId(row?.[idField]);
+
+            if (seen.has(id))
+                throw new Error("يوجد سجل مكرر في التحديد");
+
+            seen.add(id);
+
+            for (const field of sameFields) {
+                const firstValue = rows[0]?.[field];
+                const currentValue = row?.[field];
+
+                if (firstValue == null ||
+                    currentValue == null ||
+                    String(firstValue).trim() === "" ||
+                    String(firstValue) !== String(currentValue))
+                    throw new Error("السجلات المحددة غير متجانسة");
+            }
+
+            const maxCents = sfBatchCents(row?.[amountField]);
+
+            if (maxCents <= 0)
+                throw new Error("أحد السجلات لا يحتوي على مبلغ متاح");
+
+            return { id, maxCents };
+        });
+
+        return { items };
+    }
+
+    function sfBatchBuildPayload(items, amounts, config) {
+        const idJsonKey = config?.batchIdJsonKey ?? "id";
+
+        if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(idJsonKey) ||
+            ["constructor", "prototype", "amount"].includes(idJsonKey))
+            throw new Error("إعداد معرف JSON غير صحيح");
+
+        if (!Array.isArray(items) ||
+            !Array.isArray(amounts) ||
+            items.length !== amounts.length ||
+            items.length < 2 ||
+            items.length > 100)
+            throw new Error("قائمة المبالغ غير مكتملة");
+
+        let total = 0;
+        const seen = new Set();
+
+        const entries = items.map((item, i) => {
+            const id = sfBatchValidateId(item.id);
+            const cents = sfBatchCents(amounts[i]);
+
+            if (seen.has(id))
+                throw new Error("يوجد سجل مكرر");
+
+            seen.add(id);
+
+            if (!Number.isSafeInteger(item.maxCents) ||
+                cents <= 0 || cents > item.maxCents)
+                throw new Error(`المبلغ غير صحيح للسجل ${id}`);
+
+            total += cents;
+
+            return {
+                [idJsonKey]: id,
+                amount: sfBatchMoney(cents)
+            };
+        });
+
+        if (total > 9999999999)
+            throw new Error("إجمالي الدفعة يتجاوز الحد المسموح");
+
+        const json = JSON.stringify(entries);
+
+        if (json.length > 8000)
+            throw new Error("حجم الدفعة يتجاوز الحد المسموح");
+
+        return {
+            total: sfBatchMoney(total),
+            first: json.slice(0, 4000),
+            second: json.slice(4000)
+        };
+    }
+
+    function sfBatchPrepareForm(formConfig, rowData, context, config) {
+
+        const form = JSON.parse(JSON.stringify(formConfig));
+        const data = { ...(rowData || {}) };
+
+        const sourceField = config.batchSourceField;
+        const totalField = config.batchTotalField;
+        const jsonField1 = config.batchJsonField1;
+        const jsonField2 = config.batchJsonField2;
+        const availableField = config.batchAvailableField;
+
+        const targets = [
+            sourceField,
+            totalField,
+            jsonField1,
+            jsonField2
+        ];
+
+        if (availableField)
+            targets.push(availableField);
+
+        if (
+            targets.some(name =>
+                typeof name !== "string" ||
+                !/^p(?:0[1-9]|[1-4][0-9]|50)$/.test(name)
+            ) ||
+            new Set(targets).size !== targets.length
+        ) {
+            throw new Error("إعدادات حقول العملية الجماعية غير صحيحة");
+        }
+
+        if (!Array.isArray(form.fields))
+            throw new Error("حقول النموذج غير متوفرة");
+
+        for (const name of targets) {
+            if (form.fields.filter(f => f.name === name).length !== 1)
+                throw new Error("حقل النموذج غير معرف بشكل صحيح: " + name);
+        }
+
+        const items = context.items;
+
+        const amounts = items.map(item =>
+            sfBatchMoney(item.maxCents)
+        );
+
+        const payload = sfBatchBuildPayload(
+            items,
+            amounts,
+            config
+        );
+
+        const replaceField = (name, properties) => {
+
+            const index = form.fields.findIndex(
+                field => field.name === name
+            );
+
+            form.fields[index] = {
+                ...form.fields[index],
+                ...properties
+            };
+        };
+
+        // Clear the individual record identifier.
+        replaceField(sourceField, {
+            type: "hidden",
+            isHidden: true,
+            required: false,
+            disabled: false,
+            value: ""
+        });
+
+        data[sourceField] = "";
+
+        // Prepare the calculated total.
+        replaceField(totalField, {
+            label: config.batchTotalLabel || "إجمالي المبالغ المحددة",
+            type: "text",
+            textMode: "",
+            readonly: true,
+            required: true,
+            disabled: false,
+            value: payload.total,
+            colCss: "12"
+        });
+
+        data[totalField] = payload.total;
+
+        // Display the combined available amount when configured.
+        if (availableField) {
+
+            replaceField(availableField, {
+                label: "إجمالي المبلغ المتاح",
+                readonly: true,
+                value: payload.total,
+                colCss: "12"
+            });
+
+            data[availableField] = payload.total;
+        }
+
+        // Reserve the JSON parameters.
+        for (const name of [jsonField1, jsonField2]) {
+
+            replaceField(name, {
+                type: "hidden",
+                isHidden: true,
+                required: false,
+                disabled: false,
+                value: ""
+            });
+
+            data[name] = "";
+        }
+
+        // Generate a separate amount field for each selected record.
+        const amountFields = items.map((item, index) => {
+
+            const name = `__sfBatchAmount_${index + 1}`;
+
+            if (form.fields.some(field => field.name === name))
+                throw new Error("تعارض في أسماء الحقول الجماعية");
+
+            data[name] = amounts[index];
+
+            return {
+                name: name,
+                label:
+                    `${config.batchItemLabel || "السجل"} ${item.id}` +
+                    ` — المتاح: ${amounts[index]}`,
+                type: "text",
+                value: amounts[index],
+                required: true,
+                readonly: false,
+                autocomplete: "off",
+                maxLength: 11,
+                colCss: "6"
+            };
+        });
+
+        // Generic batch form layout.
+        const availableConfig = availableField
+            ? form.fields.find(f => f.name === availableField)
+            : null;
+
+        const totalConfig = form.fields.find(
+            f => f.name === totalField
+        );
+
+        const remainingFields = form.fields.filter(
+            f =>
+                f.name !== availableField &&
+                f.name !== totalField
+        );
+
+        const hiddenFields = remainingFields.filter(
+            f => f.isHidden || f.type === "hidden"
+        );
+
+        const visibleFields = remainingFields.filter(
+            f => !f.isHidden && f.type !== "hidden"
+        );
+
+        form.fields = [
+            ...hiddenFields,
+            ...(availableConfig ? [availableConfig] : []),
+            ...amountFields,
+            totalConfig,
+            ...visibleFields
+        ];
+
+        return {
+            form,
+            rowData: data
+        };
+    }
+
+
+    function sfBatchBindAmounts(form, context, config) {
+
+        if (!form ||
+            !Array.isArray(context?.items) ||
+            context.items.length < 2 ||
+            context.items.length > 100)
+            throw new Error("بيانات النموذج الجماعي غير مكتملة");
+
+        const getInput = (name, type) => {
+
+            const matches = Array.from(form.elements).filter(
+                el => el.name === name
+            );
+
+            if (matches.length !== 1 ||
+                matches[0].tagName !== "INPUT" ||
+                matches[0].type !== type ||
+                matches[0].disabled)
+                throw new Error("حقل جماعي غير صحيح: " + name);
+
+            return matches[0];
+        };
+
+        const source = getInput(config.batchSourceField, "hidden");
+        const total = getInput(config.batchTotalField, "text");
+        const first = getInput(config.batchJsonField1, "hidden");
+        const second = getInput(config.batchJsonField2, "hidden");
+
+        const amounts = context.items.map((item, index) =>
+            getInput(`__sfBatchAmount_${index + 1}`, "text")
+        );
+
+        if (!total.readOnly ||
+            amounts.some(input => input.readOnly))
+            throw new Error("إعدادات حقول المبالغ غير صحيحة");
+
+        if (form.__sfBatchRefresh)
+            throw new Error("تم ربط النموذج الجماعي مسبقًا");
+
+        const refresh = () => {
+
+            // Never retain a payload from a previous valid calculation.
+            source.value = "";
+            total.value = "";
+            first.value = "";
+            second.value = "";
+
+            let valid = true;
+
+            amounts.forEach((input, index) => {
+
+                input.setCustomValidity("");
+
+                try {
+
+                    const cents = sfBatchCents(input.value);
+
+                    if (cents <= 0 ||
+                        cents > context.items[index].maxCents)
+                        throw new Error(
+                            "المبلغ يجب أن يكون موجبًا ولا يتجاوز المتاح"
+                        );
+
+                } catch (err) {
+
+                    input.setCustomValidity(
+                        err.message || "مبلغ غير صحيح"
+                    );
+
+                    valid = false;
+                }
+            });
+
+            if (!valid) return null;
+
+            try {
+
+                const payload = sfBatchBuildPayload(
+                    context.items,
+                    amounts.map(input => input.value),
+                    config
+                );
+
+                total.value = payload.total;
+                first.value = payload.first;
+                second.value = payload.second;
+
+                return payload;
+
+            } catch (err) {
+
+                amounts[0].setCustomValidity(
+                    err.message || "تعذر حساب إجمالي الدفعة"
+                );
+
+                return null;
+            }
+        };
+
+        const onAmountChange = (event) => {
+
+            if (amounts.includes(event.target))
+                refresh();
+        };
+
+        form.addEventListener("input", onAmountChange);
+        form.addEventListener("change", onAmountChange);
+
+        form.__sfBatchRefresh = refresh;
+
+        refresh();
+
+        return refresh;
+    }
+
+
+
+
+    function sfBatchBindSubmission(form, context, config, table, action) {
+
+        if (!form ||
+            form.dataset.sfBatch !== "1" ||
+            config.batchSubmitMode !== "nativeCrud" ||
+            form.__sfBatchSubmit) {
+
+            throw new Error("إعدادات الإرسال الجماعي غير صحيحة");
+        }
+
+        const baseForm = action.openForm ?? action.OpenForm;
+
+        const validateRoute = () => {
+
+            if (
+                baseForm?.actionUrl !== "/crud/insert" ||
+                String(baseForm.method).toLowerCase() !== "post" ||
+                form.getAttribute("action") !== "/crud/insert" ||
+                form.method.toLowerCase() !== "post" ||
+                form.enctype !== "application/x-www-form-urlencoded" ||
+                !["", "_self"].includes(form.target)
+            ) {
+                throw new Error("مسار الإرسال الجماعي غير مسموح");
+            }
+
+            for (const name of [
+                "__RequestVerificationToken",
+                "pageName_",
+                "ActionType"
+            ]) {
+
+                const fields = Array.from(form.elements).filter(
+                    el => el.name === name
+                );
+
+                if (
+                    fields.length !== 1 ||
+                    fields[0].type !== "hidden" ||
+                    fields[0].disabled ||
+                    !String(fields[0].value ?? "").trim()
+                ) {
+                    throw new Error(
+                        "حقل الحماية أو التنفيذ غير متاح: " + name
+                    );
+                }
+            }
+        };
+
+        validateRoute();
+
+        const refresh = sfBatchBindAmounts(
+            form,
+            context,
+            config
+        );
+        const batchToken = form.dataset.sfBatchToken;
+
+        if (!batchToken)
+            throw new Error("معرف النموذج الجماعي غير متاح");
+        let submitting = false;
+
+        form.__sfBatchSubmit = (event) => {
+
+            if (
+                event.defaultPrevented ||
+                submitting ||
+                table.modal.isSubmitting
+            ) {
+                return false;
+            }
+
+
+            // Batch execution requires explicit activation.
+            if (config.batchSubmitEnabled !== true) {
+
+                table.showToast(
+                    "النموذج الجماعي متاح للمعاينة فقط حاليًا",
+                    "warning"
+                );
+
+                return false;
+            }
+
+            try {
+
+                if (
+                    !form.isConnected ||
+                    !table.modal.open ||
+                    !form.closest(".sf-modal") ||
+                    form.dataset.sfBatchToken !== batchToken ||
+                    table.modal.__sfBatchToken !== batchToken
+                ) {
+                    throw new Error("النموذج الجماعي لم يعد نشطًا");
+                }
+
+                if (
+                    event.submitter &&
+                    [
+                        "formaction",
+                        "formmethod",
+                        "formenctype",
+                        "formtarget",
+                        "formnovalidate"
+                    ].some(name => event.submitter.hasAttribute(name))
+                ) {
+                    throw new Error("إعدادات زر الإرسال غير مسموحة");
+                }
+
+                validateRoute();
+
+                const rows = table.getSelectedRows();
+
+                const current = sfBatchValidateSelection(
+                    rows,
+                    table.selectedKeys?.size || 0,
+                    config
+                );
+
+                const original = new Map(
+                    context.items.map(item => [
+                        item.id,
+                        item.maxCents
+                    ])
+                );
+
+                if (
+                    current.items.length !== original.size ||
+                    current.items.some(
+                        item => original.get(item.id) !== item.maxCents
+                    )
+                ) {
+                    throw new Error(
+                        "تغيرت السجلات المحددة، أغلق النموذج وأعد التحديد"
+                    );
+                }
+
+                const managed = new Set([
+                    config.batchSourceField,
+                    config.batchTotalField,
+                    config.batchAvailableField,
+                    config.batchJsonField1,
+                    config.batchJsonField2
+                ]);
+
+                for (const [target, source] of Object.entries(
+                    config.formParamMap ?? config.FormParamMap ?? {}
+                )) {
+
+                    if (managed.has(target))
+                        continue;
+
+                    const fields = Array.from(form.elements).filter(
+                        el => el.name === target
+                    );
+
+                    if (
+                        fields.length !== 1 ||
+                        fields[0].disabled ||
+                        String(fields[0].value) !== String(rows[0][source])
+                    ) {
+                        throw new Error(
+                            "تغيرت بيانات أحد الحقول المشتركة: " + target
+                        );
+                    }
+                }
+
+                const guard = table.evalGuards(action);
+
+                if (!guard.allowed)
+                    throw new Error(
+                        guard.message || "العملية غير مسموحة"
+                    );
+
+                if (!refresh() || !form.reportValidity())
+                    throw new Error(
+                        "تحقق من جميع الحقول والمبالغ المطلوبة"
+                    );
+
+                submitting = true;
+                table.modal.isSubmitting = true;
+
+                // Release the lock if another listener cancels submission.
+                queueMicrotask(() => {
+
+                    if (event.defaultPrevented) {
+
+                        submitting = false;
+                        table.modal.isSubmitting = false;
+
+                    }
+                });
+
+                return true;
+
+            } catch (err) {
+
+                table.showToast(
+                    err.message || "تعذر إرسال العملية الجماعية",
+                    "error"
+                );
+
+                return false;
+            }
+        };
+    }
+
 
     if (window.Alpine) {
         register();

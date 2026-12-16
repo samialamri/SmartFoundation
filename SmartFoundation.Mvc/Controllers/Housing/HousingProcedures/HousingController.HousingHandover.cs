@@ -11,7 +11,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 {
     public partial class HousingController : Controller
     {
-        public async Task<IActionResult> HousingHandover()
+        public async Task<IActionResult> HousingHandover([FromQuery(Name = "U")] string? LastActionTypeID_ = null)
         {
 
             if (!InitPageContext(out IActionResult? redirectResult))
@@ -22,7 +22,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 return RedirectToAction("Index", "Login", new { logout = 4 });
             }
 
-            string? LastActionTypeID_ = Request.Query["U"].FirstOrDefault();
+            //string? LastActionTypeID_ = Request.Query["U"].FirstOrDefault();
 
             LastActionTypeID_ = string.IsNullOrWhiteSpace(LastActionTypeID_) ? null : LastActionTypeID_.Trim();
 
@@ -279,10 +279,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.DataSetError = ex.Message;
-                //TempData["info"] = ex.Message;
+                ViewBag.DataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
 
@@ -305,13 +304,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 {
     new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
     new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "HousingHandoverAction" },
-    new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-    new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-    new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
     new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
     new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
     new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-    new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
               
     new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -324,7 +319,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
     new FieldConfig { Name = "p04", Label = "المدينة", Type = "text", ColCss = "3", Required = true,Readonly = true },
     new FieldConfig { Name = "p03", Label = "الموقع / الحي", Type = "text", ColCss = "3", Required = true,Readonly = true },
     new FieldConfig { Name = "p06", Label = "نوع المبنى", Type = "text", ColCss = "3", Required = true,Readonly = true },
-    new FieldConfig { Name = "p07", Label = "الاجراء التالي", Type = "select", ColCss = "6", Required = true, Options = NextBuildingActionTypeIDOptions, Select2=true,Readonly = true },
+    new FieldConfig { Name = "p07", Label = "الاجراء التالي", Type = "select", ColCss = "6", Required = true, Options = NextBuildingActionTypeIDOptions, Select2=true },
     new FieldConfig { Name = "p08", Label = "حالة المبنى 1", Type = "hidden", ColCss = "6", Required = false ,Readonly = true},
     new FieldConfig { Name = "p09", Label = "حالة المبنى 2", Type = "hidden", ColCss = "6", Required = false,Readonly = true },
     new FieldConfig { Name = "p10", Label = "LastActionTypeID_", Type = "hidden", ColCss = "3", Required = false,Value =LastActionTypeID_,Readonly = true },

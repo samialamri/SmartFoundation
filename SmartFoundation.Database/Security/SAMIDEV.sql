@@ -1,0 +1,7 @@
+﻿CREATE USER [SAMIDEV];
+
+
+
+
+GO
+

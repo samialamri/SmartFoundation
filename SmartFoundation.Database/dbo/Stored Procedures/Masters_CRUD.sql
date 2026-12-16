@@ -1,5 +1,4 @@
-﻿
-CREATE PROCEDURE [dbo].[Masters_CRUD]
+﻿CREATE PROCEDURE [dbo].[Masters_CRUD]
       @pageName_      NVARCHAR(400)
     , @ActionType     NVARCHAR(100)
     , @idaraID        INT
@@ -425,6 +424,8 @@ BEGIN
                   , @distributorPermissionTypeID     = @parameter_01
                   , @permissionTypeID                = @parameter_02
                   , @permissionAuthLvl               = @parameter_07
+                  , @permissionTypeName_A            = @parameter_08
+                  , @permissionTypeName_E            = @parameter_09
                   , @idaraID_FK                      = @idaraID
                   , @entryData                       = @entrydata
                   , @hostName                        = @hostName;
@@ -471,7 +472,10 @@ BEGIN
                 FROM  dbo.V_GetListUserPermission v
                 WHERE v.userID = @entrydata
                   AND v.menuName_E = @pageName_
-                  AND v.permissionTypeName_E = @ActionType
+                  AND v.permissionTypeName_E = CASE
+                      WHEN @ActionType = N'REACTIVATEUSER' THEN N'UPDATEUSERS'
+                      ELSE @ActionType
+                  END
             ) <= 0
             BEGIN
                 SET @ok = 0;
@@ -511,12 +515,26 @@ BEGIN
                   , @educationID_FK                  = @parameter_28
                   , @userNote                        = @parameter_20
                   , @distributorID                   = @parameter_36
+                  , @TemporaryPassword               = @parameter_37
                   , @idaraID_FK                      = @idaraID
                   , @entryData                       = @entrydata
                   , @hostName                        = @hostName;
 
             END
 
+
+			ELSE IF @ActionType = N'UPDATEHOUSINGDASHBOARDSCOPE'
+				BEGIN
+				    INSERT INTO @Result(IsSuccessful, Message_)
+				    EXEC dbo.UsersSP
+				          @Action            = @ActionType
+				        , @usersID           = @parameter_01
+				        , @ShowFullDashboard = @parameter_38
+				        , @userNote          = @parameter_35
+				        , @idaraID_FK        = @idaraID
+				        , @entryData         = @entrydata
+				        , @hostName          = @hostName;
+				END
 
             ELSE IF @ActionType = 'UPDATEUSERS'
             BEGIN
@@ -600,8 +618,20 @@ BEGIN
                     @Action                          = @ActionType
                   , @usersID                         = @parameter_01
                   , @NationalID                      = NULL
-                  , @PlainPassword                   = NULL
+                  , @PlainPassword                   = @parameter_37
                   , @OldPassword                     = NULL
+                  , @idaraID_FK                      = @idaraID
+                  , @entryData                       = @entrydata
+                  , @hostName                        = @hostName;
+
+            END
+
+              ELSE IF @ActionType = 'REACTIVATEUSER'
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [DBO].[UsersSP]
+                    @Action                          = @ActionType
+                  , @usersID                         = @parameter_01
                   , @idaraID_FK                      = @idaraID
                   , @entryData                       = @entrydata
                   , @hostName                        = @hostName;
@@ -622,6 +652,77 @@ BEGIN
             SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
             GOTO Finish;
         END
+
+
+
+
+         ----------------------------------------------------------------
+        -- ManagerList
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'ManagerList'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM  dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+
+            IF @ActionType = 'INSERTMANAGERLIST'
+            BEGIN
+
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [dbo].[ManagerListSP]
+                      @Action                   = @ActionType
+                    , @ManagerListID            = NULL
+                    , @ManagerListTypeID_FK     = @parameter_02
+                    , @ManagerListName          = @parameter_03
+                    , @ManagerListRank          = @parameter_04
+                    , @ManagerListPosition      = @parameter_05
+                    , @ManagerListDescription   = @parameter_08
+                    , @idaraID_FK               = @idaraID
+                    , @entryData                = @entrydata
+                    , @hostName                 = @hostName;
+
+               
+            END
+            ELSE IF @ActionType = 'UPDATEMANAGERLIST'
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [dbo].[ManagerListSP]
+                      @Action                   = @ActionType
+                    , @ManagerListID            = @parameter_01
+                    , @ManagerListTypeID_FK     = @parameter_02
+                    , @ManagerListName          = @parameter_03
+                    , @ManagerListRank          = @parameter_04
+                    , @ManagerListPosition      = @parameter_05
+                    , @ManagerListDescription   = @parameter_08
+                    , @idaraID_FK               = @idaraID
+                    , @entryData                = @entrydata
+                    , @hostName                 = @hostName;
+
+             
+            END
+           
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+            GOTO Finish;
+        END
+
 
 
 
@@ -752,6 +853,82 @@ BEGIN
                 EXEC [Housing].[BuildingClassSP]
                       @Action          = @ActionType
                     , @BuildingClassID = @parameter_01
+                    , @entryData       = @entrydata
+                    , @hostName        = @hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+            GOTO Finish;
+        END
+
+        ----------------------------------------------------------------
+        -- BuildingSpaces
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'BuildingSpaces'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+
+            IF @ActionType = 'INSERTBUILDINGSPACES'
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[BuildingSpacesSP]
+                      @Action                 = @ActionType
+                    , @BuildingDetailsID_FK   = @parameter_01
+                    , @BuildingSpaceTypeID_FK = @parameter_02
+                    , @BuildingSpaceName      = @parameter_03
+                    , @BuildingSpaceLength    = @parameter_04
+                    , @BuildingSpaceWidth     = @parameter_05
+                    , @BuildingSpaceArea      = @parameter_06
+                    , @BuildingSpaceStartDate = @parameter_07
+                    , @BuildingSpaceEndDate   = @parameter_08
+                    , @BuildingSpaceRemark    = @parameter_09
+                    , @idaraID_FK             = @idaraID
+                    , @entryData              = @entrydata
+                    , @hostName               = @hostName;
+            END
+            ELSE IF @ActionType = 'UPDATEBUILDINGSPACES'
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[BuildingSpacesSP]
+                      @Action                 = @ActionType
+                    , @BuildingSpaceID        = @parameter_01
+                    , @BuildingSpaceName      = @parameter_02
+                    , @BuildingSpaceLength    = @parameter_03
+                    , @BuildingSpaceWidth     = @parameter_04
+                    , @BuildingSpaceArea      = @parameter_05
+                    , @BuildingSpaceStartDate = @parameter_06
+                    , @BuildingSpaceEndDate   = @parameter_07
+                    , @BuildingSpaceRemark    = @parameter_08
+                    , @idaraID_FK             = @idaraID
+                    , @entryData              = @entrydata
+                    , @hostName               = @hostName;
+            END
+            ELSE IF @ActionType = 'DELETEBUILDINGSPACES'
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[BuildingSpacesSP]
+                      @Action          = @ActionType
+                    , @BuildingSpaceID = @parameter_01
+                    , @idaraID_FK      = @idaraID
                     , @entryData       = @entrydata
                     , @hostName        = @hostName;
             END
@@ -1515,7 +1692,151 @@ BEGIN
             GOTO Finish;
         end
 
+		        ----------------------------------------------------------------
+        -- HousingSwapRequest
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapRequest'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
 
+            DELETE FROM @Result;
+
+            IF @ActionType IN
+            (
+                N'INSERTHOUSINGSWAPREQUEST',
+                N'UPDATEHOUSINGSWAPREQUEST',
+                N'CANCELHOUSINGSWAPREQUEST',
+                N'SUBMITHOUSINGSWAPREQUEST'
+            )
+            BEGIN
+               INSERT INTO @Result(IsSuccessful, Message_)
+				EXEC [Housing].[HousingSwapRequestSP]
+				      @Action                  = @ActionType
+				    , @ActionID                = @parameter_01
+				    , @residentInfoID          = @parameter_02
+				    , @LastActionID            = @parameter_21
+				    , @HousingSwapTypeID       = @parameter_05
+				    , @RequestedBedrooms       = @parameter_08
+				    , @RequestedPreferences    = @parameter_09
+				    , @RequestReason           = @parameter_10
+				    , @Notes                   = @parameter_23
+				    , @RowVersionToken         = @parameter_24
+				    , @SecondRootActionID      = @parameter_25
+				    , @ConsentReference        = @parameter_26
+				    , @ConsentDate             = @parameter_27
+				    , @idaraID_FK              = @idaraID
+				    , @entryData               = @entrydata
+				    , @hostName                = @hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 
+                @ok = IsSuccessful,
+                @msg = Message_
+            FROM @Result;
+
+            GOTO Finish;
+        END
+
+
+        ----------------------------------------------------------------
+        -- HousingSwapApproval
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapPreparation'
+        BEGIN
+            IF (SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                WHERE v.userID=@entrydata AND v.menuName_E=@pageName_
+                  AND v.permissionTypeName_E=@ActionType)<=0
+            BEGIN
+                SET @ok=0;
+                SET @msg=N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+            IF @ActionType NOT IN(N'RESERVEHOUSINGSWAP',N'CANCELHOUSINGSWAP') OR @ActionType IS NULL
+                THROW 50001,N'نوع العملية المطلوبة غير معروف.',1;
+            DECLARE @SwapPrepRequest BIGINT=TRY_CONVERT(BIGINT,@parameter_01),
+                    @SwapPrepTarget BIGINT=TRY_CONVERT(BIGINT,NULLIF(@parameter_30,N''));
+            IF @SwapPrepRequest IS NULL OR @SwapPrepRequest<=0
+               OR (NULLIF(@parameter_30,N'') IS NOT NULL AND (@SwapPrepTarget IS NULL OR @SwapPrepTarget<=0))
+               OR ISNULL(DATALENGTH(@parameter_24),0)<>36
+               OR (@ActionType=N'CANCELHOUSINGSWAP' AND ISNULL(DATALENGTH(@parameter_31),0)<>36)
+               OR DATALENGTH(@parameter_23)>2000
+                THROW 50001,N'بيانات طلب التبديل أو نسخة السجل غير صحيحة.',1;
+            DELETE FROM @Result;
+            INSERT INTO @Result(IsSuccessful,Message_)
+            EXEC Housing.HousingSwapPreparationSP @Action=@ActionType,@ActionID=@SwapPrepRequest,
+                 @VacantTargetBuildingID=@SwapPrepTarget,@RowVersionToken=@parameter_24,
+                 @SwapRowVersionToken=@parameter_31,@Notes=@parameter_23,
+                 @idaraID_FK=@idaraID,@entryData=@entrydata,@hostName=@hostName;
+            SELECT TOP 1 @ok=IsSuccessful,@msg=Message_ FROM @Result;
+            GOTO Finish;
+        END
+
+        ELSE IF @pageName_ = 'HousingSwapApproval'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+
+            IF @ActionType IN
+            (
+                N'APPROVEHOUSINGSWAPREQUEST',
+                N'REJECTHOUSINGSWAPREQUEST'
+            )
+            BEGIN
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[HousingSwapApprovalSP]
+                    @Action                       = @ActionType
+                  , @ActionID                     = @parameter_01
+                  , @DecisionNumber               = @parameter_06
+                  , @DecisionDate                 = @parameter_07
+                  , @Notes                        = @parameter_23
+                  , @RowVersionToken              = @parameter_24
+                  , @idaraID_FK                   = @idaraID
+                  , @entryData                    = @entrydata
+                  , @hostName                     = @hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 
+                @ok = IsSuccessful,
+                @msg = Message_
+            FROM @Result;
+
+            GOTO Finish;
+        END
 
         ----------------------------------------------------------------
         -- WaitingListByResident
@@ -2008,7 +2329,7 @@ BEGIN
                   , @WaitingClassName             = @parameter_08
                   , @WaitingOrderTypeID           = @parameter_09
                   , @WaitingOrderTypeName         = @parameter_10
-                  , @Notes                        = @parameter_12
+                  , @Notes                        = @parameter_32
                   , @FullName_A                   = @parameter_15
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
@@ -2061,7 +2382,7 @@ BEGIN
                   , @WaitingClassName             = @parameter_08
                   , @WaitingOrderTypeID           = @parameter_09
                   , @WaitingOrderTypeName         = @parameter_10
-                  , @Notes                        = @parameter_12
+                  , @Notes                        = @parameter_42
                   , @FullName_A                   = @parameter_15
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
@@ -2076,6 +2397,35 @@ BEGIN
                
             END
 
+
+            ELSE IF @ActionType = N'CANCELHOUSINGRESIDENT'
+BEGIN
+    INSERT INTO @Result (IsSuccessful, Message_)
+    EXEC [Housing].[HousingResidentSP]
+          @Action                       = @ActionType
+        , @ActionID                     = @parameter_01
+        , @residentInfoID               = @parameter_02
+        , @NationalID                   = @parameter_03
+        , @GeneralNo                    = @parameter_04
+        , @buildingActionDecisionNo     = @parameter_05
+        , @buildingActionDecisionDate   = @parameter_06
+        , @WaitingClassID               = @parameter_07
+        , @WaitingClassName             = @parameter_08
+        , @WaitingOrderTypeID           = @parameter_09
+        , @WaitingOrderTypeName         = @parameter_10
+        , @waitingClassSequence         = @parameter_11
+        , @Notes                        = @parameter_42
+        , @WaitingListOrder             = @parameter_14
+        , @FullName_A                   = @parameter_15
+        , @LastActionTypeID             = @parameter_16
+        , @buildingDetailsID            = @parameter_18
+        , @AssignPeriodID               = @parameter_20
+        , @LastActionID                 = @parameter_21
+        , @idaraID_FK                   = @idaraID
+        , @entryData                    = @entrydata
+        , @hostName                     = @hostName;
+END;
+
             
 
             ELSE
@@ -2086,6 +2436,99 @@ BEGIN
             END
 
             SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+            GOTO Finish;
+        END
+
+
+
+        ---------------------------------------------------------------
+        -- HousingHistoricalResident 
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingHistoricalResident'
+        BEGIN
+            IF NOT EXISTS
+            (
+                SELECT 1 FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            )
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END;
+
+            DELETE FROM @Result;
+            IF @ActionType IN
+            (
+                 N'HISTORICALRESIDENTSTART'
+                ,N'HISTORICALRESIDENTCUSTODY'
+                ,N'HISTORICALRESIDENTFINALIZE'
+                ,N'HISTORICALRESIDENTCANCEL'
+            )
+            BEGIN
+                DECLARE @HistoricalCrudNotes NVARCHAR(4000) =
+                    CASE WHEN @ActionType = N'HISTORICALRESIDENTCUSTODY'
+                         THEN @parameter_32 ELSE @parameter_42 END;
+                DECLARE @HistoricalCrudDate NVARCHAR(4000) =
+                    CASE WHEN @ActionType = N'HISTORICALRESIDENTSTART'
+                         THEN @parameter_25 ELSE NULL END;
+
+                INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[HousingHistoricalResidentSP]
+                      @Action = @ActionType
+                    , @ActionID = @parameter_01
+                    , @residentInfoID = @parameter_02
+                    , @NationalID = @parameter_03
+                    , @GeneralNo = @parameter_04
+                    , @buildingActionDecisionNo = @parameter_05
+                    , @buildingActionDecisionDate = @parameter_06
+                    , @WaitingClassID = @parameter_07
+                    , @WaitingClassName = @parameter_08
+                    , @WaitingOrderTypeID = @parameter_09
+                    , @WaitingOrderTypeName = @parameter_10
+                    , @waitingClassSequence = @parameter_11
+                    , @Notes = @HistoricalCrudNotes
+                    , @WaitingListOrder = @parameter_14
+                    , @FullName_A = @parameter_15
+                    , @LastActionTypeID = @parameter_16
+                    , @buildingDetailsID = @parameter_18
+                    , @AssignPeriodID = @parameter_20
+                    , @LastActionID = @parameter_21
+                    , @OccupentDate = @HistoricalCrudDate
+                    , @idaraID_FK = @idaraID
+                    , @entryData = @entrydata
+                    , @hostName = @hostName;
+
+                -- Same meter-reading notification pattern as the normal page.
+                IF @ActionType = N'HISTORICALRESIDENTCUSTODY'
+                   AND TRY_CONVERT(INT,@parameter_22) > 0
+                   AND EXISTS (SELECT 1 FROM @Result WHERE IsSuccessful = 1)
+                BEGIN
+                    SET @SendNotif = 1;
+                    SET @NotifTitle = N'طلب قراءة عدادات جديد بإنتظار الانهاء ⚡';
+                    SET @NotifBody = N'طلب قراءة عدادات جديد للمستفيد '+COALESCE(@parameter_15,N'')+N' وارد بانتظار الانهاء اضغط هنا للاطلاع عليه';
+                    SET @NotifUrl = N'/ElectronicBillSystem/MeterReadForOccubentAndExit';
+                    SET @NotifUserID = NULL;
+                    SET @NotifDistributorID = NULL;
+                    SET @NotifRoleID = NULL;
+                    SET @NotifDsdID = NULL;
+                    SET @NotifPermissionTypeID = NULL;
+                    SET @NotifPermissionTypeIDs = NULL;
+                    SET @NotifIdaraID = @idaraID;
+                    SET @NotifMenuID = 281;
+                    SET @NotifStartDate = NULL;
+                    SET @NotifEndDate = NULL;
+                END;
+            END
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END;
+            SELECT TOP(1) @ok = IsSuccessful, @msg = Message_ FROM @Result;
             GOTO Finish;
         END
 
@@ -2572,7 +3015,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @OccupentDate                 = @parameter_43
                   , @FinalExitDate                = @parameter_44
                   , @idaraID_FK                   = @idaraID
@@ -2601,7 +3044,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @LastActionTypeID             = @parameter_16
                   , @OccupentDate                 = @parameter_43
                   , @FinalExitDate                = @parameter_44
@@ -2631,7 +3074,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @OccupentDate                 = @parameter_43
                   , @FinalExitDate                = @parameter_44
                   , @idaraID_FK                   = @idaraID
@@ -2659,7 +3102,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @LastActionTypeID             = @parameter_16
                   , @OccupentDate                 = @parameter_43
                   , @FinalExitDate                = @parameter_44
@@ -2707,7 +3150,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @PenaltyPrice                 = @parameter_40
                   , @PenaltyReason                = @parameter_31
                   , @BillsID                      = @parameter_41
@@ -2759,7 +3202,7 @@ BEGIN
                   , @buildingDetailsID            = @parameter_18
                   , @AssignPeriodID               = @parameter_20
                   , @LastActionID                 = @parameter_21
-                  , @ExitDate                     = @parameter_22
+                  , @ExitDate                     = @parameter_44
                   , @LastActionTypeID             = @parameter_16
                   , @OccupentDate                 = @parameter_43
                   , @FinalExitDate                = @parameter_44
@@ -2905,6 +3348,8 @@ BEGIN
                   , @PaymentType                        = @parameter_12
                   , @PaymentNo                          = @parameter_13
                   , @PaymentDate                        = @parameter_14
+                  , @IssueMonth                         = @parameter_31
+                  , @IssueYear                          = @parameter_32
                   , @Amount                             = @parameter_09
                   , @BillChargeTypeID_FK                = @parameter_03
                   --, @FromBillChargeTypeID_FK            = @parameter_
@@ -2927,7 +3372,7 @@ BEGIN
                   , @buildingDetailsID                  = @parameter_05
                   , @LastActionID                       = @parameter_21
                   , @PaymentType                        = @parameter_12
-                  --, @PaymentNo                          = @parameter_13
+                  , @PaymentNo                          = @parameter_13
                   --, @PaymentDate                        = @parameter_14
                   , @Amount                             = @parameter_39
                   , @FullRemining                       = @parameter_09
@@ -2978,28 +3423,18 @@ BEGIN
 
             DELETE FROM @Result;
                              
+			DECLARE @FABatchJson NVARCHAR(MAX) =
+			    NULLIF(
+			        CONCAT(
+			            CONVERT(NVARCHAR(MAX), @parameter_49),
+			            @parameter_50
+			        ),
+			        N''
+			    );
 
 
-              IF @ActionType = 'FinancialAuditForUser'
-            BEGIN
-                      INSERT INTO @Result(IsSuccessful, Message_)
-                EXEC [Housing].[FinancialAuditForUserSP]
-                    @Action                             = @ActionType
-                  , @ActionID                           = @parameter_22
-                  , @residentInfoID                     = @parameter_02
-                  , @Notes                              = @parameter_11
-                  , @buildingDetailsID                  = @parameter_03
-                  , @LastActionID                       = @parameter_21
-                  , @LastActionTypeID                   = @parameter_16
-                  , @ExitDate                           = @parameter_30
-                  , @LastActionExtendReasonTypeID       = @parameter_40
-                  , @idaraID_FK                         = @idaraID
-                  , @entryData                          = @entrydata
-                  , @hostName                           = @hostName;
 
-            END
-
-              ELSE IF @ActionType = 'PAYMENTANDREFUNDFORUSER'
+               IF @ActionType = 'PAYMENTANDREFUNDFORUSER'
             BEGIN
                         INSERT INTO @Result(IsSuccessful, Message_)
                 EXEC [Housing].[FinancialAuditForUserSP]
@@ -3012,6 +3447,8 @@ BEGIN
                   , @PaymentType                        = @parameter_12
                   , @PaymentNo                          = @parameter_13
                   , @PaymentDate                        = @parameter_14
+                  , @IssueMonth                         = @parameter_31
+                  , @IssueYear                          = @parameter_32
                   , @Amount                             = @parameter_09
                   , @BillChargeTypeID_FK                = @parameter_03
                   --, @FromBillChargeTypeID_FK            = @parameter_
@@ -3034,7 +3471,7 @@ BEGIN
                   , @buildingDetailsID                  = @parameter_05
                   , @LastActionID                       = @parameter_21
                   , @PaymentType                        = @parameter_12
-                  --, @PaymentNo                          = @parameter_13
+                  , @PaymentNo                          = @parameter_13
                   --, @PaymentDate                        = @parameter_14
                   , @Amount                             = @parameter_39
                   , @FullRemining                       = @parameter_09
@@ -3049,8 +3486,72 @@ BEGIN
 
 
            
+           ELSE IF @ActionType = N'INSERTGENERALBALANCEREFUND'
+         BEGIN
+             INSERT INTO @Result(IsSuccessful, Message_)
+             EXEC Housing.FinancialAuditForUserSP
+                   @Action              = @ActionType
+                 , @residentInfoID      = @parameter_01
+                 , @BillChargeTypeID_FK = @parameter_02
+                 , @GeneralPaymentID    = @parameter_03
+                 , @Amount              = @parameter_04
+                 , @PaymentDate         = @parameter_05
+                 , @PaymentNo           = @parameter_06
+                 , @description         = @parameter_07
+                 , @GeneralRequestKey   = @parameter_08
+				 , @GeneralRefundItemsJson = @FABatchJson
+                 , @idaraID_FK          = @idaraID
+                 , @entryData           = @entrydata
+                 , @hostName            = @hostName;
+         END
 
+         ELSE IF @ActionType = N'CANCELGENERALBALANCEREFUND'
+         BEGIN
+    INSERT INTO @Result(IsSuccessful, Message_)
+    EXEC Housing.FinancialAuditForUserSP
+         @Action = @ActionType,
+         @ActionID = @parameter_22,
+		 @GeneralCancelRefundIdsJson = @FABatchJson,
+         @Amount = N'0',
+         @description = @parameter_07,
+         @idaraID_FK = @idaraID,
+         @entryData = @entrydata,
+         @hostName = @hostName;
+END
             
+            ELSE IF @ActionType = N'LINKGENERALBALANCETOBUILDING'
+         BEGIN
+    INSERT INTO @Result(IsSuccessful, Message_)
+    EXEC Housing.FinancialAuditForUserSP
+          @Action              = @ActionType
+        , @residentInfoID      = @parameter_01
+        , @BillChargeTypeID_FK = @parameter_02
+        , @GeneralPaymentID    = @parameter_03
+        , @Amount              = @parameter_04
+        , @PaymentDate         = @parameter_05
+        , @PaymentNo           = @parameter_06
+        , @description         = @parameter_07
+        , @GeneralRequestKey   = @parameter_08
+		, @GeneralLinkItemsJson = @FABatchJson
+        , @buildingDetailsID   = @parameter_09
+        , @idaraID_FK          = @idaraID
+        , @entryData           = @entrydata
+        , @hostName            = @hostName;
+END
+
+
+ELSE IF @ActionType = N'CANCELGENERALBALANCEBUILDINGALLOCATION'
+BEGIN
+    INSERT INTO @Result(IsSuccessful, Message_)
+    EXEC Housing.FinancialAuditForUserSP
+          @Action           = @ActionType
+        , @GeneralPaymentID = @parameter_22
+        , @Amount = N'0'
+        , @description      = @parameter_07
+        , @idaraID_FK       = @idaraID
+        , @entryData        = @entrydata
+        , @hostName         = @hostName;
+END
 
             ELSE
             BEGIN
@@ -3063,11 +3564,66 @@ BEGIN
             GOTO Finish;
         END
 
+       ----------------------------------------------------------------
+        -- MonthlyBillingMonitor
+        ----------------------------------------------------------------
+       ELSE IF @pageName_ = N'MonthlyBillingMonitor'
+        BEGIN
+            IF (SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                WHERE v.userID=@entrydata AND v.menuName_E=@pageName_
+                  AND v.permissionTypeName_E=@ActionType) <= 0
+            BEGIN
+                SET @ok=0; SET @msg=N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
+            END;
 
+            DELETE FROM @Result;
+            IF @ActionType=N'RETRYMONTHLYBILLING'
+            BEGIN
+                DECLARE @MonthlyBillingRunID_VALUE BIGINT=TRY_CONVERT(BIGINT,@parameter_01);
+                INSERT @Result(IsSuccessful,Message_)
+                EXEC Housing.MonthlyBillingMonitorSP
+                     @Action=@ActionType
+                    ,@MonthlyBillingRunID=@MonthlyBillingRunID_VALUE
+                    ,@IdaraID=@idaraID
+                    ,@EntryData=@entrydata
+                    ,@HostName=@hostName;
+            END
+            ELSE
+            BEGIN
+                SET @ok=0; SET @msg=N'نوع العملية المطلوبة غير معروف. ActionType'; GOTO Finish;
+            END;
+            SELECT TOP(1) @ok=IsSuccessful,@msg=Message_ FROM @Result;
+            GOTO Finish;
+        END
 
-
-
-
+       ----------------------------------------------------------------
+       -- DeductListReport
+       ----------------------------------------------------------------
+        ELSE IF @pageName_ = N'DeductListReport'
+        BEGIN
+            IF (SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                WHERE v.userID=@entrydata AND v.menuName_E=@pageName_
+                  AND v.permissionTypeName_E=@ActionType) <= 0
+            BEGIN
+                SET @ok=0; SET @msg=N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
+            END;
+            DELETE FROM @Result;
+            DECLARE @DeductReportID_VALUE BIGINT=TRY_CONVERT(BIGINT,@parameter_01);
+            DECLARE @DeductReportYear_VALUE INT=TRY_CONVERT(INT,@parameter_02);
+            DECLARE @DeductReportMonth_VALUE INT=TRY_CONVERT(INT,@parameter_03);
+            DECLARE @DeductReportService_VALUE INT=TRY_CONVERT(INT,@parameter_05);
+            DECLARE @DeductReportExternalReferenceDate_VALUE DATE=TRY_CONVERT(DATE,@parameter_09);
+            INSERT @Result(IsSuccessful,Message_)
+            EXEC Housing.DeductListReportSP
+                 @Action=@ActionType,@ReportID=@DeductReportID_VALUE
+                ,@Year=@DeductReportYear_VALUE,@Month=@DeductReportMonth_VALUE
+                ,@BillingType=@parameter_04,@ServiceID=@DeductReportService_VALUE
+                ,@CalculationMethod=@parameter_06,@ReportNo=@parameter_07
+                ,@ExternalReferenceNo=@parameter_08,@ExternalReferenceDate=@DeductReportExternalReferenceDate_VALUE,@Notes=@parameter_09
+                ,@IdaraID=@idaraID,@EntryData=@entrydata,@HostName=@hostName;
+            SELECT TOP(1) @ok=IsSuccessful,@msg=Message_ FROM @Result;
+            GOTO Finish;
+        END
 
        ----------------------------------------------------------------
         -- Meters
@@ -3112,6 +3668,8 @@ BEGIN
                     ,@meterTypeStartDate                   = @parameter_15
                     ,@meterTypeEndDate                     = @parameter_16
                     ,@meterServicePrice                    = @parameter_17
+                    ,@MeterCalculateTypeID                 = @parameter_20
+                    ,@MeterTypeFixedAmount                 = @parameter_30
                     ,@meterTypeDescription                 = @parameter_18
                     ,@MeterNote                            = null        
                     ,@IdaraId_FK                           = @idaraID
@@ -3147,6 +3705,8 @@ BEGIN
                     ,@meterTypeEndDate                     = @parameter_09
                     ,@meterServicePrice                    = @parameter_15
                     ,@meterTypeDescription                 = @parameter_18
+                    ,@MeterCalculateTypeID                 = @parameter_22
+                    ,@MeterTypeFixedAmount                 = @parameter_30
                     ,@MeterNote                            = null        
                     ,@IdaraId_FK                           = @idaraID
                     ,@entryData                            = @entrydata
@@ -3266,6 +3826,7 @@ BEGIN
                     ,@buildingDetailsID_FK                 = @parameter_03
                     ,@Notes                                = @parameter_45
                     ,@meterReadValue                       = @parameter_24
+                    ,@meterStartDate                       = @parameter_49
                     ,@IdaraId_FK                           = @idaraID
                     ,@entryData                            = @entrydata
                     ,@hostName                             = @hostName;
@@ -3285,6 +3846,8 @@ BEGIN
                     ,@buildingDetailsID_FK                 = @parameter_03
                     ,@meterReadValue                       = @parameter_24
                     ,@buildingDetailsNo1                   = @parameter_10
+                    ,@meterEndDate                         = @parameter_49
+                    ,@AbnormalReadConfirmed                = @parameter_50
                     ,@IdaraId_FK                           = @idaraID
                     ,@entryData                            = @entrydata
                     ,@hostName                             = @hostName;
@@ -3684,6 +4247,94 @@ BEGIN
         END
 
 
+
+
+         ----------------------------------------------------------------
+        -- OtherWaitingListManagment
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'OtherWaitingListManagment'
+        BEGIN
+            IF (
+                SELECT COUNT(*)
+                FROM  dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+                             
+
+
+              IF @ActionType = 'INSERTOTHERWAITINGLIST'
+            BEGIN
+                      INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[OtherWaitingListManagmentSP]
+                     @Action                            = @ActionType
+                    ,@waitingClassID                    = null
+                    ,@waitingClassName_A                = @parameter_01
+                    ,@waitingClassName_E                = @parameter_02
+                    ,@waitingClassDescription           = @parameter_10
+                    ,@idaraID_FK                        = @idaraID
+                    ,@entryData                         = @entrydata
+                    ,@hostName                          = @hostName;
+                                                                             
+            END
+
+
+
+            ELSE IF @ActionType = 'UPDATEOTHERWAITINGLIST'
+            BEGIN
+                      INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[OtherWaitingListManagmentSP]
+                     @Action                            = @ActionType
+                    ,@waitingClassID                    = @parameter_01
+                    ,@waitingClassName_A                = @parameter_02
+                    ,@waitingClassName_E                = @parameter_03
+                    ,@UpdatedWhy                        = @parameter_10
+                    ,@idaraID_FK                        = @idaraID
+                    ,@entryData                         = @entrydata
+                    ,@hostName                          = @hostName;
+                    
+             END
+
+                ELSE IF @ActionType ='DELETEOTHERWAITINGLIST'
+            BEGIN 
+            
+                     INSERT INTO @Result(IsSuccessful, Message_)
+                EXEC [Housing].[OtherWaitingListManagmentSP]
+                     @Action                            = @ActionType
+                    ,@waitingClassID                    = @parameter_01
+                    ,@waitingClassName_A                = @parameter_02
+                    ,@waitingClassName_E                = @parameter_03
+                    ,@CancelWhy                         = @parameter_10
+                    ,@idaraID_FK                        = @idaraID
+                    ,@entryData                         = @entrydata
+                    ,@hostName                          = @hostName;
+                                 
+                                                           
+
+            END
+                  
+
+
+            ELSE
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                GOTO Finish;
+            END
+
+            SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+            GOTO Finish;
+        END
+
+
           ----------------------------------------------------------------
         -- ExtendInsurance
         ----------------------------------------------------------------
@@ -3765,6 +4416,80 @@ BEGIN
             SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
             GOTO Finish;
         END
+
+
+
+
+        
+----------------------------------------------------------------
+-- HousingUnallocatedPaymentsReview
+----------------------------------------------------------------
+ELSE IF @pageName_ = N'HousingUnallocatedPaymentsReview'
+BEGIN
+
+    IF (
+        SELECT COUNT(*)
+        FROM dbo.V_GetListUserPermission v
+        WHERE v.userID = @entrydata
+          AND v.menuName_E = @pageName_
+          AND v.permissionTypeName_E = @ActionType
+    ) <= 0
+    BEGIN
+        SET @ok = 0;
+        SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+        GOTO Finish;
+    END
+
+    DELETE FROM @Result;
+
+    IF @ActionType = N'INSERTUNALLOCATEDPAYMENTREFUND'
+    BEGIN
+
+        INSERT INTO @Result(IsSuccessful, Message_)
+        EXEC [Housing].[HousingUnallocatedPaymentsReviewSP]
+              @Action            = @ActionType
+            , @residentInfoID    = @parameter_01
+            , @BillChargeTypeID  = @parameter_02
+            , @RefundAmount      = @parameter_03
+            , @RefundDate        = @parameter_04
+            , @RefundReference   = @parameter_05
+            , @RefundDetails     = @parameter_06
+            , @BillPaymentTypeID = @parameter_07
+            , @RequestKey        = @parameter_08
+            , @idaraID_FK        = @idaraID
+            , @entryData         = @entrydata
+            , @hostName          = @hostName;
+
+    END
+
+    
+    ELSE IF @ActionType = N'CANCELUNALLOCATEDPAYMENTREFUND'
+    BEGIN
+        INSERT INTO @Result(IsSuccessful, Message_)
+        EXEC [Housing].[HousingUnallocatedPaymentsReviewSP]
+              @Action             = @ActionType
+            , @RefundID           = @parameter_01
+            , @CancellationReason = @parameter_02
+            , @idaraID_FK         = @idaraID
+            , @entryData          = @entrydata
+            , @hostName           = @hostName;
+    END
+
+    ELSE
+    BEGIN
+        SET @ok = 0;
+        SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+        GOTO Finish;
+    END
+
+    SELECT TOP (1)
+        @ok = IsSuccessful,
+        @msg = Message_
+    FROM @Result;
+
+    GOTO Finish;
+
+END
 
 
         ----------------------------------------------------------------
@@ -3865,6 +4590,11 @@ BEGIN
                 SET @ok = 0; SET @msg = N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
             END
 
+            IF @ActionType NOT IN (N'STD_ADD_REPLY', N'STD_CHANGE_STATUS', N'STD_ASSIGN', N'STD_ADD_TASK', N'STD_UPDATE_TASK_STATUS')
+            BEGIN
+                SET @ok = 0; SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType'; GOTO Finish;
+            END
+
             DELETE FROM @Result;
 
             INSERT INTO @Result(IsSuccessful, Message_)
@@ -3903,6 +4633,11 @@ BEGIN
                 SET @ok = 0; SET @msg = N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
             END
 
+            IF @ActionType NOT IN (N'SIN_ASSIGN', N'SIN_CHANGE_STATUS', N'SIN_BULK_ASSIGN')
+            BEGIN
+                SET @ok = 0; SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType'; GOTO Finish;
+            END
+
             DELETE FROM @Result;
 
             INSERT INTO @Result(IsSuccessful, Message_)
@@ -3933,6 +4668,11 @@ BEGIN
                 SET @ok = 0; SET @msg = N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
             END
 
+            IF @ActionType NOT IN (N'STM_ADD_MEMBER', N'STM_UPDATE_MEMBER', N'STM_DEACTIVATE_MEMBER', N'STM_ADD_MEMBER_ROLE', N'STM_REMOVE_MEMBER_ROLE')
+            BEGIN
+                SET @ok = 0; SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType'; GOTO Finish;
+            END
+
             DELETE FROM @Result;
 
             INSERT INTO @Result(IsSuccessful, Message_)
@@ -3951,6 +4691,394 @@ BEGIN
             SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
             GOTO Finish;
         END
+
+
+
+----------------------------------------------------------------
+           --الطلبات
+----------------------------------------------------------------
+
+
+
+
+
+
+        ----------------------------------------------------------------
+        -- Tickets: TicketList (every ticket action)
+        ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'TicketList'
+        BEGIN
+            IF (
+                SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                WHERE v.userID = @entrydata
+                  AND v.menuName_E = @pageName_
+                  AND v.permissionTypeName_E = @ActionType
+            ) <= 0
+            BEGIN
+                SET @ok = 0;
+                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+
+            DELETE FROM @Result;
+
+                        IF @ActionType = 'INSERT_TICKET'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketClassID_FK               = @parameter_01
+                                        , @requesterTypeID_FK             = @parameter_02
+                                        , @requesterUserID_FK             = @parameter_03
+                                        , @requesterResidentID_FK         = @parameter_04
+                                        , @serviceID_FK                   = @parameter_05
+                                        , @title_A                        = @parameter_06
+                                        , @description_A                  = @parameter_07
+                                        , @suggestedPriorityID_FK         = @parameter_08
+                                        , @currentDSDID_FK                = @parameter_09
+                                        , @currentQueueDistributorID_FK   = @parameter_10
+                                        , @assignedUserID_FK              = @parameter_11
+                                        , @locationBuildingNo             = @parameter_12
+                                        , @locationUnitNo                 = @parameter_13
+                                        , @locationArea_A                 = @parameter_14
+                                        , @requiresQualityReview          = @parameter_15
+                                        , @isOtherService                 = @parameter_16
+                                        , @ticketReasonID_FK              = @parameter_17
+                                        , @reporterName                   = @parameter_18
+                                        , @reporterPhone                  = @parameter_19
+                                        , @isUrgent                       = @parameter_20
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'CREATE_CHILD_TICKET'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @parentTicketID_FK              = @parameter_01
+                                        , @serviceID_FK                   = @parameter_02
+                                        , @ticketClassID_FK               = @parameter_03
+                                        , @requesterTypeID_FK             = @parameter_04
+                                        , @title_A                        = @parameter_07
+                                        , @description_A                  = @parameter_08
+                                        , @suggestedPriorityID_FK         = @parameter_09
+                                        , @currentDSDID_FK                = @parameter_10
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'ROUTE_TICKET'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @currentDSDID_FK                = @parameter_03
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'ASSIGN_TICKET'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @assignedUserID_FK              = @parameter_02
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'REASSIGN_TICKET'
+                        BEGIN
+                            INSERT INTO @Result(IsSuccessful, Message_)
+                            EXEC [Tickets].[TicketSP]
+                                    @Action                         = @ActionType
+                                , @ticketID                       = @parameter_01
+                                , @assignedUserID_FK              = @parameter_02
+                                , @currentDSDID_FK                = @parameter_03
+                                , @idaraID_FK                     = @idaraID
+                                , @entryData                      = @entrydata
+                                , @hostName                       = @hostName
+                                , @performerUserID                = @entrydata;
+                        END
+                                ELSE IF @ActionType = 'UPDATE_PRIORITY'
+                                BEGIN
+                                    INSERT INTO @Result(IsSuccessful, Message_)
+                                    EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @suggestedPriorityID_FK         = @parameter_02
+                                        , @notes_A                        = @parameter_03
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                                END
+                        ELSE IF @ActionType IN ('START_WORK', 'RESOLVE_TICKET', 'RESUME_TICKET', 'CLOSE_TICKET', 'REOPEN_TICKET', 'REJECT_TICKET')
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @notes_A                        = @parameter_02
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'PAUSE_TICKET'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @pauseReasonID_FK               = @parameter_02
+                                        , @notes_A                        = @parameter_03
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                                ELSE IF @ActionType = 'REQUEST_CLARIFICATION'
+                                BEGIN
+                                    INSERT INTO @Result(IsSuccessful, Message_)
+                                    EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @requestedFromUserID            = @parameter_02
+                                        , @requestedFromDSDID_FK          = @parameter_03
+                                        , @clarificationReasonID_FK       = @parameter_04
+                                        , @notes_A                        = @parameter_05
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                                END
+                                ELSE IF @ActionType = 'RESPOND_CLARIFICATION'
+                                BEGIN
+                                    INSERT INTO @Result(IsSuccessful, Message_)
+                                    EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @clarificationRequestID         = @parameter_01
+                                        , @notes_A                        = @parameter_02
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                                END
+                        ELSE IF @ActionType = 'RAISE_ARBITRATION'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @arbitrationReasonID_FK         = @parameter_02
+                                        , @notes_A                        = @parameter_04
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'SUBMIT_QUALITY_REVIEW'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @qualityReviewResultID_FK       = @parameter_02
+                                        , @reviewScope                    = @parameter_03
+                                        , @reviewNotes                    = @parameter_04
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'FINALIZE_QUALITY_REVIEW'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @reviewNotes                    = @parameter_02
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'UPLOAD_ATTACHMENT'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                            @Action                         = @ActionType
+                                        , @ticketID                       = @parameter_01
+                                        , @fileName                       = @parameter_02
+                                        , @storedFileName                 = @parameter_03
+                                        , @filePath                       = @parameter_04
+                                        , @fileSizeBytes                  = @parameter_05
+                                        , @contentType                    = @parameter_06
+                                        , @attachmentType                 = @parameter_07
+                                        , @idaraID_FK                     = @idaraID
+                                        , @entryData                      = @entrydata
+                                        , @hostName                       = @hostName
+                                        , @performerUserID                = @entrydata;
+                        END
+                        ELSE
+                        BEGIN
+                                SET @ok = 0;
+                                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                                GOTO Finish;
+                        END
+
+            SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+            GOTO Finish;
+        END
+
+                ----------------------------------------------------------------
+                -- Tickets: TicketAdmin (settings tabs, services, arbitration decisions)
+                -- ActionType = permission name (INSERTTICKETCLASS, INSERTSERVICE, DECIDE_ARBITRATION ...).
+                -- TicketAdminSP / ServiceSP use INSERT_xxx action names, so the '_' is added back
+                -- only when calling them, after the standard permission check.
+                ----------------------------------------------------------------
+                ELSE IF @pageName_ = 'TicketAdmin'
+                BEGIN
+                        IF (
+                                SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                                WHERE v.userID = @entrydata
+                                    AND v.menuName_E = @pageName_
+                                    AND v.permissionTypeName_E = @ActionType
+                        ) <= 0
+                        BEGIN
+                                SET @ok = 0;
+                                SET @msg = N'عفوا لاتملك صلاحية لهذه العملية';
+                                GOTO Finish;
+                        END
+
+                        DELETE FROM @Result;
+
+                        IF @ActionType = 'DECIDE_ARBITRATION'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                          @Action                 = @ActionType
+                                        , @arbitrationCaseID      = @parameter_01
+                                        , @decisionType           = @parameter_02
+                                        , @decisionTargetDSDID_FK = @parameter_03
+                                        , @decisionNotes          = @parameter_04
+                                        , @idaraID_FK             = @idaraID
+                                        , @entryData              = @entrydata
+                                        , @hostName               = @hostName
+                                        , @performerUserID        = @entrydata;
+                        END
+                        ELSE IF @ActionType = 'CANCEL_ARBITRATION'
+                        BEGIN
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketSP]
+                                          @Action                 = @ActionType
+                                        , @arbitrationCaseID      = @parameter_01
+                                        , @decisionNotes          = @parameter_02
+                                        , @idaraID_FK             = @idaraID
+                                        , @entryData              = @entrydata
+                                        , @hostName               = @hostName
+                                        , @performerUserID        = @entrydata;
+                        END
+                        ELSE IF @ActionType IN ('INSERTSERVICE', 'UPDATESERVICE', 'DELETESERVICE')
+                        BEGIN
+                                -- Responsible unit chosen in the service form: section (p13), else branch (p12), else department (p11).
+                                DECLARE @ServiceTargetDSDID INT = COALESCE(
+                                      TRY_CAST(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(@parameter_13)), N''), N'-99999'), N'-1') AS INT)
+                                    , TRY_CAST(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(@parameter_12)), N''), N'-99999'), N'-1') AS INT)
+                                    , TRY_CAST(NULLIF(NULLIF(NULLIF(LTRIM(RTRIM(@parameter_11)), N''), N'-99999'), N'-1') AS INT));
+                                DECLARE @ServiceSpAction NVARCHAR(50) = STUFF(@ActionType, 7, 0, N'_'); -- INSERTSERVICE -> INSERT_SERVICE
+
+                                IF @ActionType = 'DELETESERVICE'
+                                BEGIN
+                                        INSERT INTO @Result(IsSuccessful, Message_)
+                                        EXEC [Tickets].[ServiceSP]
+                                                  @Action     = @ServiceSpAction
+                                                , @idaraID_FK = @idaraID
+                                                , @serviceID  = @parameter_01
+                                                , @entryData  = @entrydata
+                                                , @hostName   = @hostName;
+                                END
+                                ELSE IF @ActionType = 'INSERTSERVICE'
+                                BEGIN
+                                        INSERT INTO @Result(IsSuccessful, Message_)
+                                        EXEC [Tickets].[ServiceSP]
+                                                  @Action                = @ServiceSpAction
+                                                , @idaraID_FK            = @idaraID
+                                                , @serviceCode           = @parameter_02
+                                                , @serviceName_A         = @parameter_03
+                                                , @serviceName_E         = @parameter_04
+                                                , @serviceDesc           = @parameter_05
+                                                , @ticketClassID_FK      = @parameter_06
+                                                , @defaultPriorityID_FK  = @parameter_07
+                                                , @requiresLocation      = @parameter_08
+                                                , @allowsChildTickets    = @parameter_09
+                                                , @requiresQualityReview = @parameter_10
+                                                , @targetDSDID_FK        = @ServiceTargetDSDID
+                                                , @entryData             = @entrydata
+                                                , @hostName              = @hostName;
+                                END
+                                ELSE
+                                BEGIN
+                                        INSERT INTO @Result(IsSuccessful, Message_)
+                                        EXEC [Tickets].[ServiceSP]
+                                                  @Action                = @ServiceSpAction
+                                                , @idaraID_FK            = @idaraID
+                                                , @serviceID             = @parameter_01
+                                                , @serviceCode           = @parameter_02
+                                                , @serviceName_A         = @parameter_03
+                                                , @serviceName_E         = @parameter_04
+                                                , @serviceDesc           = @parameter_05
+                                                , @ticketClassID_FK      = @parameter_06
+                                                , @defaultPriorityID_FK  = @parameter_07
+                                                , @requiresLocation      = @parameter_08
+                                                , @allowsChildTickets    = @parameter_09
+                                                , @requiresQualityReview = @parameter_10
+                                                , @targetDSDID_FK        = @ServiceTargetDSDID
+                                                , @entryData             = @entrydata
+                                                , @hostName              = @hostName;
+                                END
+                        END
+                        ELSE IF @ActionType IN (
+                                  'INSERTTICKETCLASS', 'UPDATETICKETCLASS', 'DELETETICKETCLASS'
+                                , 'INSERTPRIORITY', 'UPDATEPRIORITY', 'DELETEPRIORITY'
+                                , 'INSERTTICKETSTATUS', 'UPDATETICKETSTATUS', 'DELETETICKETSTATUS'
+                                , 'INSERTPAUSEREASON', 'UPDATEPAUSEREASON', 'DELETEPAUSEREASON'
+                                , 'INSERTARBITRATIONREASON', 'UPDATEARBITRATIONREASON', 'DELETEARBITRATIONREASON'
+                                , 'INSERTQUALITYREVIEWRESULT', 'UPDATEQUALITYREVIEWRESULT', 'DELETEQUALITYREVIEWRESULT')
+                        BEGIN
+                                DECLARE @AdminSpAction NVARCHAR(50) = STUFF(@ActionType, 7, 0, N'_'); -- INSERTTICKETCLASS -> INSERT_TICKETCLASS
+
+                                INSERT INTO @Result(IsSuccessful, Message_)
+                                EXEC [Tickets].[TicketAdminSP]
+                                          @Action      = @AdminSpAction
+                                        , @recordID    = @parameter_01
+                                        , @code        = @parameter_02
+                                        , @name_A      = @parameter_03
+                                        , @name_E      = @parameter_04
+                                        , @desc        = @parameter_05
+                                        , @level       = @parameter_06
+                                        , @idaraID_FK  = @idaraID
+                                        , @entryData   = @entrydata
+                                        , @hostName    = @hostName;
+                        END
+                        ELSE
+                        BEGIN
+                                SET @ok = 0;
+                                SET @msg = N'نوع العملية المطلوبة غير معروف. ActionType';
+                                GOTO Finish;
+                        END
+
+                        SELECT TOP 1 @ok = IsSuccessful, @msg = Message_ FROM @Result;
+                        GOTO Finish;
+                END
 
 
 
@@ -5609,76 +6737,6 @@ END
 
 
 
--- ========================================
--- AI Chat History
--- ========================================
-ELSE IF @pageName_ = N'AiChatHistory'
-BEGIN
-    IF @ActionType = N'SAVEAICHATHISTORY'
-    BEGIN
-        IF @tc = 0 AND XACT_STATE() = 1
-            COMMIT;
-
-        INSERT INTO dbo.AiChatHistory (
-            UserId, UserQuestion, AiAnswer, PageKey, PageTitle, PageUrl,
-            EntityKey, Intent, ResponseTimeMs, CitationsCount, IpAddress, IdaraID
-        )
-        VALUES (
-            TRY_CONVERT(INT, @parameter_01),
-            @parameter_02,
-            @parameter_03,
-            @parameter_04,
-            @parameter_05,
-            @parameter_06,
-            @parameter_07,
-            @parameter_08,
-            TRY_CONVERT(INT, @parameter_09),
-            TRY_CONVERT(INT, @parameter_10),
-            @parameter_11,
-            @idaraID
-        );
-
-        Declare @NewID BIGINT;
-        SET @NewID = CAST(SCOPE_IDENTITY() AS BIGINT);
-
-           BEGIN TRY
-            EXEC dbo.sp_AiChat_UpdateFrequentQuestions @ChatId = @NewID;
-        END TRY
-        BEGIN CATCH
-            -- لا نوقف حفظ المحادثة إذا فشل تحديث الأسئلة الشائعة
-            -- (اختياري) سجل الخطأ في جدول ErrorLog عندك
-        END CATCH
-
-        SELECT 
-            SCOPE_IDENTITY() AS ChatId,
-            1 AS IsSuccessful,
-            N'تم حفظ تاريخ المحادثة بنجاح' AS Message_;
-        RETURN;
-    END
-
-    ELSE IF @ActionType = N'SAVEAICHATFEEDBACK'
-    BEGIN
-        IF @tc = 0 AND XACT_STATE() = 1
-            COMMIT;
-
-        UPDATE dbo.AiChatHistory
-        SET UserFeedback = TRY_CONVERT(TINYINT, @parameter_01),
-            FeedbackComment = @parameter_02,
-            FeedbackDate = SYSUTCDATETIME()
-        WHERE ChatId = TRY_CONVERT(BIGINT, @parameter_03);
-
-        SELECT 1 AS IsSuccessful, N'تم حفظ التقييم' AS Message_;
-        RETURN;
-    END
-
-    ELSE
-    BEGIN
-        SET @ok = 0;
-        SET @msg = N'نوع العملية غير معروف';
-        GOTO Finish;
-    END
-END
-
          ----------------------------------------------------------------
         -- DO NOT TOUCH
         ----------------------------------------------------------------
@@ -5789,3 +6847,9 @@ Finish:
                    N'حصل خطأ غير معروف ولم يتم تسجيله في ErrorLog' AS Message_;
     END CATCH
 END
+
+GO
+GRANT EXECUTE
+    ON OBJECT::[dbo].[Masters_CRUD] TO [IIS APPPOOL\SmartFoundation]
+    AS [dbo];
+

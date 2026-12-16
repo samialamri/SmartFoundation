@@ -1,4 +1,5 @@
-﻿
+﻿-- Only VIC.V_Dashboard_VehicleStatus. Existing source incorrectly used nonexistent userID_FK.
+-- VIC.VehicleDL also exposes vehicleUserID_FK as CurrentUserID.
 CREATE   VIEW [VIC].[V_Dashboard_VehicleStatus]
 AS
 SELECT
@@ -6,7 +7,7 @@ SELECT
     v.IdaraID_FK AS IdaraID_FK,
 
     -- العهدة الحالية
-    cu.userID_FK            AS CurrentUserID,
+    cu.vehicleUserID_FK            AS CurrentUserID,
     cu.startDate            AS CustodyStartDate,
 
     -- أقرب وثيقة تنتهي
@@ -22,7 +23,7 @@ SELECT
 FROM VIC.Vehicles v
 OUTER APPLY (
     SELECT TOP (1)
-        w.userID_FK,
+        w.vehicleUserID_FK,
         w.startDate
     FROM VIC.vehicleWithUsers w
     WHERE w.chassisNumber_FK = v.chassisNumber

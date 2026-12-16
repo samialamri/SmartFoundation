@@ -1,5 +1,4 @@
-﻿using CommunityToolkit.HighPerformance.Helpers;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using SmartFoundation.UI.ViewModels.SmartForm;
 using SmartFoundation.UI.ViewModels.SmartPage;
 using SmartFoundation.UI.ViewModels.SmartTable;
@@ -10,7 +9,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 {
     public partial class ControlPanelController : Controller
     {
-        public async Task<IActionResult> PagesManagment()
+        public async Task<IActionResult> PagesManagment([FromQuery(Name = "S")] string? SearchID_ = null)
         {
             if (!InitPageContext(out IActionResult? redirectResult))
                 return redirectResult!;
@@ -18,7 +17,6 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             if (string.IsNullOrWhiteSpace(usersId))
                 return RedirectToAction("Index", "Login", new { logout = 4 });
 
-            string? SearchID_ = Request.Query["S"].FirstOrDefault();
             bool ready = true;
 
             ControllerName = nameof(ControlPanel);
@@ -457,7 +455,8 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             ["distributorName_A"] = "اسم الموزع",
                             ["distributorType_FK"] = "نوع الموزع",
                             ["permissionTypeName_A"] = "اسم الصلاحية",
-                            ["permissionTypeName_E"] = "Permission Name",
+                            ["permissionTypeName_E"] = "اسم الصلاحية بالانجليزي",
+                            ["permissionAuthLvlName_A"] = "من يمكنه اعطاء الصلاحية ؟",
                             ["distributorPermissionTypeStartDate"] = "تاريخ البداية",
                             ["distributorPermissionTypeEndDate"] = "تاريخ النهاية",
                             ["distributorPermissionTypeActive"] = "الحالة"
@@ -506,15 +505,17 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             dict["p05"] = Get("distributorPermissionTypeEndDate");
                             dict["p06"] = Get("distributorPermissionTypeActive");
                             dict["p07"] = Get("permissionAuthLvl");
+                            dict["p08"] = Get("permissionTypeName_A");
+                            dict["p09"] = Get("permissionTypeName_E");
 
                             rowsListPermissions.Add(dict);
                         }
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.DataSetError = ex.Message;
+                ViewBag.DataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
             var currentUrl = Request.Path + Request.QueryString;
@@ -531,13 +532,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "AddProgram" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
 
                 new FieldConfig { Name = rowProgramsIdField, Type = "hidden" },
@@ -562,13 +559,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
                  new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "EditProgram" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
 
                 new FieldConfig { Name = rowProgramsIdField, Type = "hidden" },
@@ -591,13 +584,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
                   new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DeleteProgram" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
 
                 new FieldConfig { Name = rowProgramsIdField, Type = "hidden" },
@@ -620,13 +609,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "AddMenuList" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
             
             
                 new FieldConfig { Name = rowProgramsIdField, Type = "hidden" },
@@ -645,13 +630,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "EditMenuList" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p02", Label = "رقم القائمة", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p09", Label = "البرنامج التابع لها القائمة", Type = "select", ColCss = "3", Required = true, Options = programOptions },
@@ -665,13 +646,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DeleteMenuList" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p02", Label = "رقم القائمة", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p03", Label = "اسم القائمة (عربي)", Type = "text", ColCss = "3", Readonly = true },
@@ -682,13 +659,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "AddPage" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p01", Label = "البرنامج", Type = "select", Select2 = true, ColCss = "3", Required = true, Options = programOptions },
                 new FieldConfig
@@ -715,13 +688,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "EditPage" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p02", Label = "رقم الصفحة", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p09", Label = "البرنامج", Type = "select", Select2 = true, ColCss = "3", Required = false, Options = programOptions },
@@ -738,13 +707,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DeletePage" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p02", Label = "رقم الصفحة", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p03", Label = "اسم الصفحة (عربي)", Type = "text", ColCss = "3", Readonly = true },
@@ -755,13 +720,9 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "AddPagePermission" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p01", Label = "البرنامج", Type = "select", Select2 = true, ColCss = "3", Required = true, Options = programOptions },
                 new FieldConfig
@@ -785,16 +746,14 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "EditPagePermission" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p01", Label = "المعرف", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p02", Label = "نوع الصلاحية", Type = "select", Select2 = true, ColCss = "3", Required = true, Options = pagePermissionTypeOptions },
+                new FieldConfig { Name = "p02", Label = "نوع الصلاحية", Type = "select", Select2 = true, ColCss = "3", Readonly = true, Required = true, Options = pagePermissionTypeOptions },
+                new FieldConfig { Name = "p08", Label = "اسم الصلاحية (عربي)", Type = "text", TextMode = "arabic", ColCss = "3", Required = true },
+                new FieldConfig { Name = "p09", Label = "اسم الصلاحية (إنجليزي)", Type = "text", TextMode = "english", ColCss = "3", Required = true },
                 new FieldConfig { Name = "p07", Label = "مستوى الصلاحية", Type = "select", Select2 = true, ColCss = "3", Required = true, Options = permissionAuthLevelOptions },
             };
 
@@ -802,15 +761,14 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             {
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DeletePagePermission" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",        Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 new FieldConfig { Name = "p01", Label = "المعرف", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p02", Label = "نوع الصلاحية", Type = "select", Select2 = true, ColCss = "3", Readonly = true, Required = true, Options = pagePermissionTypeOptions },
+                new FieldConfig { Name = "p08", Label = "اسم الصلاحية (عربي)", Type = "text", TextMode = "arabic", ColCss = "3", Readonly = true, Required = true },
+                new FieldConfig { Name = "p09", Label = "اسم الصلاحية (إنجليزي)", Type = "text", TextMode = "english", ColCss = "3", Readonly = true, Required = true },
                 new FieldConfig { Name = "p06", Label = "الحالة", Type = "select", ColCss = "3", Options = ActiveOptions, Required = true },
             };
 

@@ -3,7 +3,7 @@
 -- Create date: <Create Date,,>
 -- Description:	<Description,,>
 -- =============================================
-CREATE PROCEDURE [Housing].[ImportExcelForBuildingPaymentDL] 
+CREATE   PROCEDURE [Housing].[ImportExcelForBuildingPaymentDL] 
 	-- Add the parameters for the stored procedure here
 	    @pageName_      NVARCHAR(400)
     , @idaraID        INT
@@ -27,23 +27,46 @@ BEGIN
         order by BillChargeTypeID asc
 
 
-
-
-         DECLARE @StartYear INT = 2017;
-        DECLARE @EndYear   INT = YEAR(GETDATE());
+        DECLARE @StartYear INT = 2017;
+        DECLARE @EndYear INT = YEAR(GETDATE());
         
         ;WITH YearsCTE AS
         (
             SELECT @StartYear AS Year_
+        
             UNION ALL
+        
             SELECT Year_ + 1
             FROM YearsCTE
             WHERE Year_ + 1 <= @EndYear
         )
-        SELECT Year_
-        FROM YearsCTE
-        ORDER BY Year_
-        OPTION (MAXRECURSION 100);
+        SELECT
+    billChargeType.BillChargeTypeID,
+    years.Year_
+FROM YearsCTE years
+CROSS JOIN Housing.BillChargeType billChargeType
+WHERE billChargeType.BillChargeTypeActive = 1
+  AND billChargeType.BillChargeTypeID <> 5
+ORDER BY
+    billChargeType.BillChargeTypeID,
+    years.Year_
+OPTION (MAXRECURSION 100);
+
+        -- DECLARE @StartYear INT = 2017;
+        --DECLARE @EndYear   INT = YEAR(GETDATE());
+        
+        --;WITH YearsCTE AS
+        --(
+        --    SELECT @StartYear AS Year_
+        --    UNION ALL
+        --    SELECT Year_ + 1
+        --    FROM YearsCTE
+        --    WHERE Year_ + 1 <= @EndYear
+        --)
+        --SELECT Year_
+        --FROM YearsCTE
+        --ORDER BY Year_
+        --OPTION (MAXRECURSION 100);
 
 
 
@@ -104,13 +127,57 @@ BEGIN
       ,d.[hostName]
 
   FROM [DATACORE].[Housing].[DeductList] d
+  inner join Housing.UploadExcelImportLog excelLog on excelLog.DeductListID_FK = d.deductListID
   inner join Housing.DeductType p on d.deductTypeID_FK = p.deductTypeID
   inner join Housing.BillChargeType c on d.BillChargeTypeID_FK = c.BillChargeTypeID
   where d.deductActive = 1
   and d.IdaraId_FK = @idaraID
   order by deductListID desc
 
+  /* المسيرات الصادرة التي يسمح بربط ملفات الحسم الواردة بها. */
+  SELECT reportRow.DeductListReportID,
+         CONCAT(reportRow.ReportNo, N' - ', reportRow.PeriodYear, N'/', RIGHT(N'0'+CONVERT(nvarchar(2),reportRow.PeriodMonth),2),
+                N' - ', CASE WHEN reportRow.BillingType=N'RENT' THEN N'إيجار' ELSE ISNULL(serviceType.meterServiceTypeName_A,N'خدمة') END) AS DeductListReportName
+  FROM Housing.DeductListReport reportRow
+  LEFT JOIN Housing.MeterServiceType serviceType ON serviceType.meterServiceTypeID=reportRow.MeterServiceTypeID_FK
+  WHERE reportRow.IdaraID_FK=@idaraID AND reportRow.ReportStatus=N'SENT' AND reportRow.IsCurrent=1
+  ORDER BY reportRow.SentDate DESC,reportRow.DeductListReportID DESC;
 
+
+
+
+  SELECT
+    serviceType.BillChargeTypeID_FK,
+    reportRow.PeriodYear,
+    reportRow.PeriodMonth,
+    reportRow.DeductListReportID,
+    CONCAT(
+        reportRow.ReportNo, N' - ',
+        serviceType.meterServiceTypeName_A, N' - ',
+        reportRow.PeriodYear, N'/',
+        RIGHT(N'0' + CONVERT(NVARCHAR(2), reportRow.PeriodMonth), 2)
+    ) AS DeductListReportName
+FROM Housing.DeductListReport reportRow
+INNER JOIN Housing.MeterServiceType serviceType
+    ON serviceType.meterServiceTypeID =
+       reportRow.MeterServiceTypeID_FK
+WHERE reportRow.IdaraID_FK = @idaraID
+  AND reportRow.ReportStatus = N'SENT'
+  AND reportRow.IsCurrent = 1
+  AND reportRow.BillingType = N'SERVICE'
+  AND reportRow.CalculationMethod IN
+(
+    N'METERED',
+    N'ALL_METHODS'
+)
+ORDER BY
+    serviceType.BillChargeTypeID_FK,
+    reportRow.PeriodYear,
+    reportRow.PeriodMonth,
+    reportRow.ReportNo DESC;
 
    
 END
+
+GO
+

@@ -1,6 +1,8 @@
+using SmartFoundation.UI.ViewModels.SmartDrawer;
+using SmartFoundation.UI.ViewModels.SmartForm;
 using System.Collections.Generic;
 using System.Linq;
-using SmartFoundation.UI.ViewModels.SmartForm;
+using System.Text.Json.Serialization;
 
 namespace SmartFoundation.UI.ViewModels.SmartTable
 {
@@ -64,6 +66,8 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public List<TableAction> RowActions { get; set; } = new();
 
         public bool Selectable { get; set; } = true;
+
+        public bool AllowMultipleSelection { get; set; } = false;
         public string? GroupBy { get; set; }
         public string? StorageKey { get; set; }
 
@@ -286,6 +290,14 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public string? LinkTemplate { get; set; }
         public string? ImageTemplate { get; set; }
         public bool truncate { get; set; } = false;
+
+        public bool WrapText { get; set; } = false;
+
+        /// <summary>
+        /// Optional hint shown on hover next to the column header (an info icon), e.g. what a code prefix means.
+        /// </summary>
+        public string? Tooltip { get; set; }
+
         public Dictionary<string, object> CustomProperties { get; set; } = new();
     }
 
@@ -310,9 +322,31 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public Dictionary<string, object?>? Meta2 { get; set; }
         public Dictionary<string, object?>? Meta3 { get; set; }
         public Dictionary<string, object?>? Meta4 { get; set; }
+
+
         public bool Show { get; set; } = true;
+
+        // Existing Modal - unchanged
         public bool OpenModal { get; set; } = false;
+
+        // SmartDrawer - optional
+        public bool OpenDrawer { get; set; } = false;
+        public string? DrawerId { get; set; }
+
+        public Dictionary<string, string> DrawerParamMap { get; set; } = new();
+
+        // SmartDrawer - Dynamic header
+        public string? DrawerTitleTemplate { get; set; }
+        public string? DrawerSubtitleTemplate { get; set; }
+
+
+
+        
+
+
+        // Existing Modal settings
         public string? ModalSp { get; set; }
+
         public string? ModalOp { get; set; } = "detail";
         public string? ModalTitle { get; set; }
         public string? ModalMessage { get; set; }
@@ -334,6 +368,10 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public List<string> Roles { get; set; } = new();
         public string? Condition { get; set; }
         public TableActionGuards? Guards { get; set; }
+        public bool OpenAccordionModal { get; set; } = false;
+        public string? AccordionId { get; set; }
+
+
     }
 
     public class TableToolbarConfig
@@ -387,6 +425,11 @@ namespace SmartFoundation.UI.ViewModels.SmartTable
         public TableAction? Print1 { get; set; }
         public TableAction? Print2 { get; set; }
         public TableAction? Print3 { get; set; }
+
+
+        [JsonIgnore]
+        public List<SmartDrawerConfig> Drawers { get; set; } = new();
+
     }
 
     public class TableActionRule

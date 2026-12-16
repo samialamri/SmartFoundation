@@ -77,7 +77,7 @@ BEGIN
             SELECT 
             w.ActionID,
             w.NationalID,
-            w.GeneralNo + '1' GeneralNo,
+            w.GeneralNo  GeneralNo,
             w.ActionDecisionNo,
             convert(nvarchar(10),w.[ActionDecisionDate],23) ActionDecisionDate,
             w.WaitingClassID,
@@ -166,10 +166,14 @@ BEGIN
 
 
              -- WaitingClass DDL
-            SELECT w.waitingClassID,w.waitingClassName_A
-            FROM [DATACORE].[Housing].[WaitingClass] w
-            WHERE (w.idara_FK is null or w.idara_FK = @idaraID)
-            order by w.waitingClassID asc
+           SELECT
+    w.waitingClassID,
+    w.waitingClassName_A
+FROM [DATACORE].[Housing].[WaitingClass] w
+WHERE (w.idara_FK IS NULL OR w.idara_FK = @idaraID)
+ORDER BY
+    CASE WHEN w.idara_FK IS NULL THEN 0 ELSE 1 END,
+    w.waitingClassSequence ASC;
 
 
             -- WaitingOrderType DDL
@@ -197,3 +201,6 @@ BEGIN
 
     -- Insert statements for procedure here
 END
+
+GO
+

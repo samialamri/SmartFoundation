@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using SmartFoundation.Mvc.Services.DataLoad;
 using SmartFoundation.MVC.Reports;
 using SmartFoundation.UI.ViewModels.SmartForm;
 using SmartFoundation.UI.ViewModels.SmartPage;
@@ -14,7 +15,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 {
     public partial class HousingController : Controller
     {
-        public async Task<IActionResult> Assign(int pdf = 0)
+        public async Task<IActionResult> Assign([FromServices] RequestScopedDataLoadService requestDataLoad, [FromQuery(Name = "U")] string? waitingClassID_ = null, int pdf = 0)
         {
 
             if (!InitPageContext(out IActionResult? redirectResult))
@@ -25,7 +26,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 return RedirectToAction("Index", "Login", new { logout = 4 });
             }
 
-            string? waitingClassID_ = Request.Query["U"].FirstOrDefault();
+           // string? waitingClassID_ = Request.Query["U"].FirstOrDefault();
 
             waitingClassID_ = string.IsNullOrWhiteSpace(waitingClassID_) ? null : waitingClassID_.Trim();
 
@@ -41,16 +42,41 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             ControllerName = nameof(Housing);
             PageName = nameof(Assign);
 
-            var spParameters = new object?[] { "Assign", IdaraId, usersId, HostName, waitingClassID_ };
+            var ddlParameters = new Dictionary<string, object?>(
+                StringComparer.OrdinalIgnoreCase)
+            {
+                ["pageName_"] = PageName ?? "FinancialAuditForExtendAndEvictions"
+            };
 
-            DataSet ds;
+            if (IdaraId != null)
+                ddlParameters["idaraID"] = Convert.ToInt32(IdaraId);
+
+            if (usersId != null)
+                ddlParameters["entrydata"] = Convert.ToInt32(usersId);
+
+            if (HostName != null)
+                ddlParameters["hostname"] = HostName;
+
+            // معاملات تحميل بيانات الصفحة.
+            // تمرير المستفيد والمنزل المحددين معًا.
+            var pageParameters = new Dictionary<string, object?>(
+                ddlParameters,
+                StringComparer.OrdinalIgnoreCase);
+
+            if (ready)
+            {
+                pageParameters["parameter_01"] = waitingClassID_;
+                
+            }
+
+            
 
 
             var rowsList = new List<Dictionary<string, object?>>();
             var dynamicColumns = new List<TableColumn>();
 
 
-            ds = await _mastersServies.GetDataLoadDataSetAsync(spParameters);
+            DataSet ds = await requestDataLoad.GetDataLoadDataSetAsync(pageParameters);
 
 
 
@@ -126,32 +152,75 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
 
 
-                JsonResult? result;
-                string json;
+                DataSet ddlDs = ds;
 
+                static List<OptionItem> ReadOptions(
+                    DataSet source,
+                    int tableIndex,
+                    string textColumn,
+                    string valueColumn)
+                {
+                    if (tableIndex < 0 ||
+                        tableIndex >= source.Tables.Count)
+                    {
+                        throw new InvalidOperationException(
+                            $"DDL table index {tableIndex} not found.");
+                    }
 
+                    DataTable table = source.Tables[tableIndex];
 
+                    if (!table.Columns.Contains(textColumn) ||
+                        !table.Columns.Contains(valueColumn))
+                    {
+                        throw new InvalidOperationException(
+                            $"DDL columns mismatch at table {tableIndex}.");
+                    }
 
-                //// ---------------------- WaitingListOptions ----------------------
-                result = await _CrudController.GetDDLValues(
-                    "waitingClassName_A", "waitingClassID", "2", PageName, usersId, IdaraId, HostName,null
-               ) as JsonResult;
+                    var options = new List<OptionItem>();
 
+                    foreach (DataRow row in table.Rows)
+                    {
+                        string value = row[valueColumn]
+                            ?.ToString()?.Trim() ?? "";
 
-                json = JsonSerializer.Serialize(result!.Value);
+                        string text = row[textColumn]
+                            ?.ToString()?.Trim() ?? "";
 
-                WaitingListOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+                        if (!string.IsNullOrEmpty(value))
+                        {
+                            options.Add(new OptionItem
+                            {
+                                Value = value,
+                                Text = text
+                            });
+                        }
+                    }
 
+                    if (options.Count == 0)
+                    {
+                        options.Add(new OptionItem
+                        {
+                            Value = "-1",
+                            Text = "لاتوجد خيارات"
+                        });
+                    }
 
-                //// ---------------------- HousesType ----------------------
-                result = await _CrudController.GetDDLValues(
-                    "buildingDetailsNo", "buildingDetailsID", "4", PageName, usersId, IdaraId, HostName,null
-               ) as JsonResult;
+                    return options;
+                }
 
+                WaitingListOptions = ReadOptions(
+                ddlDs,
+                2,
+                "waitingClassName_A",
+                "waitingClassID");
 
-                json = JsonSerializer.Serialize(result!.Value);
+                buildingDetailsNoOptions = ReadOptions(
+                    ddlDs,
+                    4,
+                    "buildingDetailsNo",
+                    "buildingDetailsID");
 
-                buildingDetailsNoOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+                
 
 
                 // ----------------------END DDLValues ----------------------
@@ -254,6 +323,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             ["WaitingOrderTypeName"] = "نوع سجل الانتظار",
                             ["ActionNote"] = "ملاحظات",
                             ["FullName_A"] = "الاسم",
+                            ["rankNameA"] = "الرتبة",
                             ["buildingActionTypeResidentAlias"] = "الحالة",
                             ["buildingDetailsNo"] = "رقم المنزل (إن وجد)",
                             ["WaitingListOrder"] = "الترتيب"
@@ -284,6 +354,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             bool isLastActionID = c.ColumnName.Equals("LastActionID", StringComparison.OrdinalIgnoreCase);
                             bool isAssignStatus = c.ColumnName.Equals("AssignStatus", StringComparison.OrdinalIgnoreCase);
                             bool isbuildingActionTypeResidentAlias = c.ColumnName.Equals("buildingActionTypeResidentAlias", StringComparison.OrdinalIgnoreCase);
+                            bool isAssignmentBlocked =c.ColumnName.Equals("IsAssignmentBlocked",StringComparison.OrdinalIgnoreCase);
+                            bool isAssignmentBlockReason =c.ColumnName.Equals("AssignmentBlockReason",StringComparison.OrdinalIgnoreCase);
 
 
                             List<OptionItem> filterOpts = new();
@@ -303,20 +375,34 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                                     .ToList();
                             }
 
+
                             dynamicColumns.Add(new TableColumn
                             {
                                 Field = c.ColumnName,
-                                Label = headerMap.TryGetValue(c.ColumnName, out var label) ? label : c.ColumnName,
-                                Type = colType,
-                                Sortable = true
-                                //if u want to hide any column 
-                                ,
-                                Visible = !(isActionID || isWaitingClassID || isWaitingOrderTypeID || iswaitingClassSequence
-                                || isresidentInfoID_FK || isIdaraId || isresidentInfoID || isLastActionTypeID || isAssignPeriodID || isbuildingDetailsID || isLastActionID|| isAssignStatus),
-                                truncate = isbuildingActionTypeResidentAlias,
+                                Label = headerMap.TryGetValue(c.ColumnName, out var label)
+                                    ? label
+                                    : c.ColumnName,
 
-                                //  فلتر للرتبة + الوحدة + الجنسية
-                                Filter = (isbuildingActionTypeResidentAlias)
+                                Type = colType,
+                                Sortable = true,
+
+                                // Text wrapping
+                                WrapText = isbuildingActionTypeResidentAlias,
+                                Width = isbuildingActionTypeResidentAlias ? "450px" : null,
+                                MinWidth = isbuildingActionTypeResidentAlias ? "450px" : "80px",
+                                MaxWidth = isbuildingActionTypeResidentAlias ? "450px" : null,
+                                truncate = false,
+
+                                // Hidden columns
+                                Visible = !(isActionID || isWaitingClassID ||
+                                    isWaitingOrderTypeID || iswaitingClassSequence ||
+                                    isresidentInfoID_FK || isIdaraId || isresidentInfoID ||
+                                    isLastActionTypeID || isAssignPeriodID ||
+                                    isbuildingDetailsID || isLastActionID ||
+                                    isAssignStatus || isAssignmentBlocked ||
+                                    isAssignmentBlockReason),
+
+                                Filter = isbuildingActionTypeResidentAlias
                                     ? new TableColumnFilter
                                     {
                                         Enabled = true,
@@ -328,6 +414,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                                         Enabled = false
                                     }
                             });
+
                         }
 
 
@@ -386,10 +473,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.DataSetError = ex.Message;
-                //TempData["info"] = ex.Message;
+                ViewBag.DataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
             //ADD
@@ -402,16 +488,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "OPENASSIGNPERIOD" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
 
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
 
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -433,16 +515,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "CLOSEASSIGNPERIOD" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
 
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
 
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -467,16 +545,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "ASSIGNHOUSE" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
 
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
 
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -507,7 +581,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     Required = true,
                     MirrorName = "buildingDetailsID"  // إضافة هذا السطر
                 },
-                new FieldConfig { Name = "p12", Label = "ملاحظات", Type = "textarea", ColCss = "6",Required = true },
+                new FieldConfig { Name = "p32", Label = "ملاحظات", Type = "textarea", ColCss = "6",Required = true },
                 new FieldConfig { Name = "p13", Label = "IdaraId", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p16", Label = "LastActionTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p17", Label = "buildingActionTypeResidentAlias", Type = "hidden", ColCss = "3", Readonly = true },
@@ -526,16 +600,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "UPDATEASSIGNHOUSE" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
 
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
 
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -585,16 +655,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "CANCLEASSIGNHOUSE" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
 
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
 
 
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
 
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
@@ -683,7 +749,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     ShowEdit = canUPDATEASSIGNHOUSE && Convert.ToInt32(AssignPeriodID) != 0,
                     ShowAdd = canOPENASSIGNPERIOD && dt3rowcount == 0,
                     ShowAdd1 = canCLOSEASSIGNPERIOD && dt3rowcount != 0,
-                    ShowPrint1 = false,
+                    // طباعة محضر التخصيص الحالي للفئة المفتوحة، مستقلة عن تصدير PDF العام.
+                    ShowPrint1 = AssignPeriodActive && rowsList.Count > 0,
                     ShowPrint = false,
                     ShowBulkDelete = false,
                     ShowExportPdf = false,
@@ -791,7 +858,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         OpenModal = true,
                         //ModalTitle = "رسالة تحذيرية",
                         ModalTitle = "تخصيص منزل للمستفيد",
-                        ModalMessage = "ملاحظة : لايمكن التراجع عن هذا الاجراء",
+                        ModalMessage = "ملاحظة : تظهر فقط المباني التي حالتها جاهزة للتسكين وتم اضافة لها فراغات بشرط اضافة غرفة نوم واحده على الاقل",
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
                         OpenForm = new FormConfig
@@ -818,7 +885,16 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             DisableWhenAny = new List<TableActionRule>
                             {
 
-                                  new TableActionRule
+                                new TableActionRule
+                                {
+                                    Field = "IsAssignmentBlocked",
+                                    Op = "eq",
+                                    Value = "1",
+                                    Message = "غير مؤهل للتخصيص؛ راجع عمود الحالة لمعرفة جميع أسباب المنع.",
+                                    Priority = 1
+                                },
+
+                                new TableActionRule
                                 {
                                     Field = "LastActionTypeID",
                                     Op = "eq",
@@ -899,6 +975,16 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             AppliesTo = "any",
                             DisableWhenAny = new List<TableActionRule>
                             {
+
+                                new TableActionRule
+                                {
+                                    Field = "IsAssignmentBlocked",
+                                    Op = "eq",
+                                    Value = "1",
+                                    Message = "لا يمكن تعديل التخصيص؛ راجع حالة المستفيد وأسباب المنع.",
+                                    Priority = 1
+                                },
+
 
                                  new TableActionRule
                                 {
@@ -1056,42 +1142,42 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                     Print1 = new TableAction
                     {
-                        Label = "طباعة خطاب",
+                        Label = "طباعة محضر التخصيص",
                         Icon = "fa fa-print",
                         Color = "primary",
-                        //Placement = TableActionPlacement.ActionsMenu,
                         RequireSelection = false,
-                        OnClickJs = @"
-                                sfPrintWithBusy(table, {
-                                  pdf: 2,
-                                  busy: { title: 'طباعة خطاب تجريبي'}
-                                });
-                                "
+                        OnClickJs = $@"
+                            sfPrintWithBusy(table, {{
+                                pdf: 3,
+                                extraParams: {{ U: {JsonSerializer.Serialize(waitingClassID_ ?? string.Empty)} }},
+                                busy: {{ title: 'طباعة محضر التخصيص' }}
+                            }});
+                        "
 
                     },
 
 
-                    ExportConfig = new TableExportConfig
-                    {
-                        EnablePdf = true,
-                        PdfEndpoint = "/exports/pdf/table",
-                        PdfTitle = "المستفيدين",
-                        PdfPaper = "A4",
-                        PdfOrientation = "landscape",
-                        PdfShowPageNumbers = true,
-                        Filename = "Residents",
-                        PdfShowGeneratedAt = true,
-                        PdfShowSerial = true,
-                        PdfSerialLabel = "م",
-                        RightHeaderLine1 = "المملكة العربية السعودية",
-                        RightHeaderLine2 = "وزارة الدفاع",
-                        RightHeaderLine3 = "القوات البرية الملكية السعودية",
-                        RightHeaderLine4 = "الإدارة الهندسية للتشغيل والصيانة",
-                        RightHeaderLine5 = "مدينة الملك فيصل العسكرية",
-                        PdfLogoUrl = "/img/Royal_Saudi_Land_Forces.png",
+                    //ExportConfig = new TableExportConfig
+                    //{
+                    //    EnablePdf = true,
+                    //    PdfEndpoint = "/exports/pdf/table",
+                    //    PdfTitle = "المستفيدين",
+                    //    PdfPaper = "A4",
+                    //    PdfOrientation = "landscape",
+                    //    PdfShowPageNumbers = true,
+                    //    Filename = "Residents",
+                    //    PdfShowGeneratedAt = true,
+                    //    PdfShowSerial = true,
+                    //    PdfSerialLabel = "م",
+                    //    RightHeaderLine1 = "المملكة العربية السعودية",
+                    //    RightHeaderLine2 = "وزارة الدفاع",
+                    //    RightHeaderLine3 = "القوات البرية الملكية السعودية",
+                    //    RightHeaderLine4 = "الإدارة الهندسية للتشغيل والصيانة",
+                    //    RightHeaderLine5 = "مدينة الملك فيصل العسكرية",
+                    //    PdfLogoUrl = "/img/Royal_Saudi_Land_Forces.png",
 
 
-                    },
+                    //},
 
                     CustomActions = new List<TableAction>
                             {
@@ -1107,15 +1193,15 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             //},
 
                             //  PDF "
-                            new TableAction
-                            {
-                                Label = "تصدير PDF",
-                                Icon = "fa-regular fa-file-pdf",
-                                Color = "danger",
-                               // Placement = TableActionPlacement.ActionsMenu,
-                                RequireSelection = false,
-                                OnClickJs = "table.exportData('pdf');"
-                            },
+                            //new TableAction
+                            //{
+                            //    Label = "تصدير PDF",
+                            //    Icon = "fa-regular fa-file-pdf",
+                            //    Color = "danger",
+                            //   // Placement = TableActionPlacement.ActionsMenu,
+                            //    RequireSelection = false,
+                            //    OnClickJs = "table.exportData('pdf');"
+                            //},
 
                              //  details "       
                             new TableAction
@@ -1232,6 +1318,19 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
             dsModel.StyleRules = new List<TableStyleRule>
                     {
+
+                        new TableStyleRule
+                        {
+                            Target = "cell",
+                            Field = "buildingActionTypeResidentAlias",
+                            ConditionField = "IsAssignmentBlocked",
+                            Op = "eq",
+                            Value = "1",
+                            Priority = 0,
+                            CssClass = "cell-red",
+                            StopOnMatch = true
+                        },
+
                         new TableStyleRule
                         {
                             Target = "cell",
@@ -1243,7 +1342,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             CssClass = "cell-green",
                             StopOnMatch = true
                         },
-
                         new TableStyleRule
                         {
                             Target = "cell",
@@ -1252,9 +1350,11 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             Op     = "eq",
                             Value  = "40",
                             Priority = 1,
-                            CssClass = "cell-yellow",
+                            CssClass = "cell-green",
                             StopOnMatch = true
                         },
+
+                        
 
                         new TableStyleRule
                         {
@@ -1311,11 +1411,143 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 PageTitle = dsModel.PageTitle,
                 PanelTitle = dsModel.PanelTitle,
                 PanelIcon = "fa-home",
+
+                Panel = new SmartPagePanelConfig
+                {
+                    Show = true,
+                    ShowIcon = true,
+                    ShowSubtitle = true,
+                    ShowDescription = true,
+                    ShowBadges = true,
+                    Layout = "compact",
+                    Title = "اجراءات تخصيص المنازل للمستفيدين",
+                    Subtitle = "شاشه مخصصه لتخصيص المنازل للمستفيدين بعد نقلهم من قوائم الانتظار",
+                    Description = " تُستخدم هذه الصفحة لانشاء محاضر التخصيص ومن ثم تخصيص المنازل للمستفيدين حسب المنازل المتاحه ",
+                    Icon = "fa-user-group",
+                    Badges = new List<SmartPagePanelBadge>
+                    {
+                        new() { Label = "اختيار فئة الانتظار", Value = "اختيار الفئة المراد البدء بالتخصيص للمنتمين لها", Icon = "fa-solid fa-search", Tone = "success" },
+                        new() { Label = "انشاء محضر التخصيص", Value = "انشاء محضر تخصيص جديد للبدء بالتخصيص للمستفيدين المؤهلين", Icon = "fa-solid fa-pen-to-square", Tone = "info" },
+                        new() { Label = "استعراض قوائم المستفيدين المنقولين من قوائم الانتظار للتخصيص", Value = "البدء بتخصيص المنازل", Icon = "fa-solid fa-list", Tone = "info" },
+                        new() { Label = "اغلاق محضر التخصيص", Value = "بعد الانتهاء من اجراءات التخصيص للمستفيدين المؤهلين يتم اغلاق محضر التخصيص للبدء بمعالجة محضر التخصيص وابلاغ المستفيدين في صفحه معالجة محاضر التخصيص", Icon = "fa-solid fa-shield-halved", Tone = "default" },
+                    }
+                },
+
                 Form = form,
                 TableDS = ready ? dsModel : null
             };
 
 
+
+            if (pdf == 3)
+            {
+                if (!AssignPeriodActive || dt1 == null || dt1.Rows.Count == 0)
+                    return Content("لا توجد بيانات تخصيص قابلة للطباعة لهذه الفئة.");
+
+                string GetValue(DataRow row, string columnName)
+                {
+                    if (!dt1.Columns.Contains(columnName) || row[columnName] == DBNull.Value)
+                        return string.Empty;
+
+                    if (row[columnName] is DateTime date)
+                        return date.ToString("yyyy/MM/dd");
+
+                    return row[columnName]?.ToString() ?? string.Empty;
+                }
+
+                var printTable = new DataTable();
+
+                printTable.Columns.Add("NationalID", typeof(string));
+                printTable.Columns.Add("FullName_A", typeof(string));
+                printTable.Columns.Add("GeneralNo", typeof(string));
+                printTable.Columns.Add("WaitingClassName", typeof(string));
+                printTable.Columns.Add("WaitingOrderTypeName", typeof(string));
+                printTable.Columns.Add("WaitingListOrder", typeof(string));
+                printTable.Columns.Add("ActionDecisionNo", typeof(string));
+                printTable.Columns.Add("ActionDecisionDate", typeof(string));
+                printTable.Columns.Add("buildingDetailsNo", typeof(string));
+                printTable.Columns.Add("buildingActionTypeResidentAlias", typeof(string));
+                printTable.Columns.Add("ActionNote", typeof(string));
+
+                foreach (DataRow row in dt1.Rows)
+                {
+                    printTable.Rows.Add(
+                        GetValue(row, "NationalID"),
+                        GetValue(row, "FullName_A"),
+                        GetValue(row, "GeneralNo"),
+                        GetValue(row, "WaitingClassName"),
+                        GetValue(row, "WaitingOrderTypeName"),
+                        GetValue(row, "WaitingListOrder"),
+                        GetValue(row, "ActionDecisionNo"),
+                        GetValue(row, "ActionDecisionDate"),
+                        GetValue(row, "buildingDetailsNo"),
+                        GetValue(row, "buildingActionTypeResidentAlias"),
+                        GetValue(row, "ActionNote")
+                    );
+                }
+
+                var reportColumns = new List<ReportColumn>
+    {
+        new("WaitingListOrder", "الترتيب", Align: "center", Weight: 2, FontSize: 8),
+        new("NationalID", "رقم الهوية", Align: "center", Weight: 2, FontSize: 8),
+        new("FullName_A", "الاسم", Align: "center", Weight: 4, FontSize: 8),
+        new("GeneralNo", "الرقم العام", Align: "center", Weight: 2, FontSize: 8),
+        new("WaitingClassName", "فئة الانتظار", Align: "center", Weight: 3, FontSize: 8),
+        new("WaitingOrderTypeName", "نوع السجل", Align: "center", Weight: 2, FontSize: 8),
+        new("ActionDecisionNo", "رقم الطلب", Align: "center", Weight: 2, FontSize: 8),
+        new("ActionDecisionDate", "تاريخ الطلب", Align: "center", Weight: 2, FontSize: 8),
+        new("buildingDetailsNo", "رقم المنزل", Align: "center", Weight: 2, FontSize: 8),
+        new("buildingActionTypeResidentAlias", "الحالة", Align: "center", Weight: 3, FontSize: 8),
+        new("ActionNote", "ملاحظات", Align: "center", Weight: 3, FontSize: 8)
+    };
+
+                var waitingClassName = GetValue(dt1.Rows[0], "WaitingClassName");
+
+                var logo = Path.Combine(
+                    _env.WebRootPath,
+                    "img",
+                    "Royal_Saudi_Land_Forces.png");
+
+                var header = new Dictionary<string, string>
+                {
+                    ["no"] = AssignPeriodID ?? "",
+                    ["date"] = DateTime.Now.ToString("yyyy/MM/dd"),
+                    ["attach"] = "—",
+                    ["subject"] = $"قائمة {waitingClassName} تحت اجراءات التخصيص",
+
+                    ["right1"] = "المملكة العربية السعودية",
+                    ["right2"] = "وزارة الدفاع",
+                    ["right3"] = "القوات البرية الملكية السعودية",
+                    ["right4"] = OrganizationName,
+                    ["right5"] = IdaraName,
+                    ["midCaption"] = ""
+                };
+
+                var report = DataTableReportBuilder.FromDataTable(
+                    reportId: $"AssignPeriod_{AssignPeriodID}",
+                    title: $"محضر تخصيص المساكن لفئة {waitingClassName}",
+                    table: printTable,
+                    columns: reportColumns,
+                    headerFields: header,
+                    footerFields: new Dictionary<string, string>
+                    {
+                        ["عدد السجلات"] = printTable.Rows.Count.ToString(),
+                        ["تمت الطباعة بواسطة"] = FullName ?? "",
+                        ["تاريخ ووقت الطباعة"] = DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")
+                    },
+                    orientation: ReportOrientation.Landscape,
+                    headerType: ReportHeaderType.LetterOfficial,
+                    logoPath: logo,
+                    headerRepeat: ReportHeaderRepeat.AllPages
+                );
+
+                var pdfBytes = QuestPdfReportRenderer.Render(report);
+
+                Response.Headers["Content-Disposition"] =
+                    $"inline; filename=AssignPeriod_{AssignPeriodID}.pdf";
+
+                return File(pdfBytes, "application/pdf");
+            }
 
             if (pdf == 2)
             {

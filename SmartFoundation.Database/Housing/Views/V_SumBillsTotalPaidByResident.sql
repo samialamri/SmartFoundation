@@ -1,13 +1,122 @@
-﻿CREATE VIEW Housing.[V_SumBillsTotalPaidByResident]
+
+CREATE   VIEW Housing.V_SumBillsTotalPaidByResident
 AS
-SELECT SUM(bp.amount) AS SumTotalPaidBills, bp.residentInfoID_FK AS residentInfoID, bp.BillChargeTypeID_FK AS BillChargeTypeID, t.BillChargeTypeName_A, bp.buildingDetailsID_FK AS buildingDetailsID
-FROM   Housing.BuildingPayment AS bp INNER JOIN
-             Housing.DeductList AS d ON bp.deductListID_FK = d.deductListID INNER JOIN
-             Housing.BillChargeType AS t ON bp.BillChargeTypeID_FK = t.BillChargeTypeID
-WHERE (d.deductActive = 1) AND (bp.buildingPayementActive = 1)
-GROUP BY bp.residentInfoID_FK, bp.BillChargeTypeID_FK, t.BillChargeTypeName_A, bp.buildingDetailsID_FK
+WITH FirstOccupancy AS
+(
+    SELECT
+        a.residentInfoID_FK,
+        a.IdaraId_FK,
+        MIN(CONVERT(DATE, a.buildingActionDate))
+            AS FirstOccupancyDate
+    FROM Housing.BuildingAction a
+    WHERE a.buildingActionTypeID_FK = 2
+      AND a.buildingActionActive = 1
+      AND a.buildingActionDate IS NOT NULL
+      AND a.residentInfoID_FK IS NOT NULL
+      AND a.IdaraId_FK IS NOT NULL
+    GROUP BY
+        a.residentInfoID_FK,
+        a.IdaraId_FK
+),
+HijriMonths AS
+(
+    SELECT
+        yearH,
+        monthH,
+        MAX(CONVERT(DATE, gregorianDate)) AS MonthEnd
+    FROM dbo._GregorianHijriDate
+    GROUP BY yearH, monthH
+),
+PaymentPeriods AS
+(
+    SELECT
+        p.residentInfoID_FK AS residentInfoID,
+        p.BillChargeTypeID_FK AS BillChargeTypeID,
+        ct.BillChargeTypeName_A,
+
+        CASE
+            WHEN p.buildingPaymentLinkStatusID_FK = 1
+            THEN TRY_CONVERT(
+                BIGINT, p.buildingDetailsID_FK)
+            ELSE CAST(NULL AS BIGINT)
+        END AS buildingDetailsID,
+
+        p.IdaraId_FK AS idaraID,
+        p.buildingPaymentLinkStatusID_FK AS LinkStatus,
+        p.amount,
+        o.FirstOccupancyDate,
+
+        CASE
+            WHEN d.issueYear BETWEEN 1300 AND 1599
+                THEN h.MonthEnd
+
+            WHEN d.issueYear BETWEEN 1900 AND 9999
+             AND d.issueMonth BETWEEN 1 AND 12
+                THEN EOMONTH(DATEFROMPARTS(
+                    d.issueYear,
+                    d.issueMonth,
+                    1
+                ))
+
+            ELSE NULL
+        END AS PeriodEnd
+
+    FROM Housing.BuildingPayment p
+
+    INNER JOIN Housing.DeductList d
+        ON d.deductListID = p.deductListID_FK
+
+    INNER JOIN Housing.BillChargeType ct
+        ON ct.BillChargeTypeID = p.BillChargeTypeID_FK
+
+    INNER JOIN FirstOccupancy o
+        ON o.residentInfoID_FK = p.residentInfoID_FK
+       AND o.IdaraId_FK = p.IdaraId_FK
+
+    LEFT JOIN HijriMonths h
+        ON h.yearH = d.issueYear
+       AND h.monthH = d.issueMonth
+
+    WHERE p.buildingPayementActive = 1
+      AND d.deductActive = 1
+      AND p.residentInfoID_FK IS NOT NULL
+      AND p.IdaraId_FK IS NOT NULL
+      AND p.buildingPaymentLinkStatusID_FK IN (1,2)
+),
+EligiblePayments AS
+(
+    SELECT *
+    FROM PaymentPeriods
+    WHERE PeriodEnd IS NOT NULL
+      AND PeriodEnd >= FirstOccupancyDate
+      AND
+      (
+          LinkStatus = 2
+          OR
+          (
+              LinkStatus = 1
+              AND buildingDetailsID > 0
+          )
+      )
+)
+SELECT
+    SUM(amount) AS SumTotalPaidBills,
+    residentInfoID,
+    BillChargeTypeID,
+    BillChargeTypeName_A,
+    buildingDetailsID,
+    idaraID
+
+FROM EligiblePayments
+GROUP BY
+    residentInfoID,
+    BillChargeTypeID,
+    BillChargeTypeName_A,
+    buildingDetailsID,
+    idaraID;
 
 GO
+
 EXECUTE sp_addextendedproperty @name = N'MS_DiagramPane1', @value = N'[0E232FF0-B466-11cf-A24F-00AA00A3EFFF, 1.00]
 Begin DesignProperties = 
    Begin PaneConfigurations = 
@@ -152,5 +261,9 @@ End
 
 
 GO
+
 EXECUTE sp_addextendedproperty @name = N'MS_DiagramPaneCount', @value = 1, @level0type = N'SCHEMA', @level0name = N'Housing', @level1type = N'VIEW', @level1name = N'V_SumBillsTotalPaidByResident';
+
+
+GO
 

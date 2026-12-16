@@ -7,38 +7,67 @@ using SmartFoundation.UI.ViewModels.SmartTable;
 using System.Data;
 using System.Linq;
 using System.Text.Json;
-using static LLama.Common.ChatHistory;
+
+using SmartFoundation.Mvc.Services.DataLoad;
+
 
 namespace SmartFoundation.Mvc.Controllers.Housing
 {
     public partial class HousingController : Controller
     {
-        public async Task<IActionResult> HousingExit(int pdf = 0, int? rowId = null)
+        public async Task<IActionResult> HousingExit([FromServices] RequestScopedDataLoadService requestDataLoad, int pdf = 0, int? rowId = null,
+            [FromQuery(Name = "NID")] string? NationalID_ = null)
         {
             //  قراءة السيشن والكونتكست
             if (!InitPageContext(out var redirect))
                 return redirect!;
 
 
-            string? NationalID_ = Request.Query["NID"].FirstOrDefault();
+
 
 
             ControllerName = nameof(Housing);
             PageName = string.IsNullOrWhiteSpace(PageName) ? "HousingExit" : PageName;
 
-            var spParameters = new object?[]
+            //var spParameters = new object?[]
+            //{
+            // PageName ?? "HousingExit",
+            // IdaraId,
+            // usersId,
+            // HostName,
+            // NationalID_
+            //};
+
+            var ddlParameters = new Dictionary<string, object?>(
+               StringComparer.OrdinalIgnoreCase)
             {
-             PageName ?? "HousingExit",
-             IdaraId,
-             usersId,
-             HostName,
-             NationalID_
+                ["pageName_"] = PageName ?? "FinancialAuditForUser"
             };
+
+            if (IdaraId != null)
+                ddlParameters["idaraID"] = Convert.ToInt32(IdaraId);
+
+            if (usersId != null)
+                ddlParameters["entrydata"] = Convert.ToInt32(usersId);
+
+            if (HostName != null)
+                ddlParameters["hostname"] = HostName;
+
+            // معاملات تحميل بيانات الصفحة.
+            // نضيف رقم الهوية فقط عند وجوده.
+            var pageParameters = new Dictionary<string, object?>(
+                ddlParameters,
+                StringComparer.OrdinalIgnoreCase);
+
+            if (NationalID_ != null)
+                pageParameters["parameter_01"] = NationalID_;
 
             var rowsList = new List<Dictionary<string, object?>>();
             var dynamicColumns = new List<TableColumn>();
 
-            DataSet ds = await _mastersServies.GetDataLoadDataSetAsync(spParameters);
+            //DataSet ds = await _mastersServies.GetDataLoadDataSetAsync(spParameters);
+            DataSet ds = await requestDataLoad.GetDataLoadDataSetAsync(pageParameters);
+
 
             //  تقسيم الداتا سيت للجدول الأول + جداول أخرى
             SplitDataSet(ds);
@@ -67,62 +96,157 @@ namespace SmartFoundation.Mvc.Controllers.Housing
            
 
 
-            List<OptionItem> rankOptions = new();
-            List<OptionItem> militaryUnitOptions = new();
-            List<OptionItem> MaritalStatusOptions = new();
-            List<OptionItem> NationalityOptions = new();
-            List<OptionItem> GenderOptions = new();
+            //List<OptionItem> rankOptions = new();
+            //List<OptionItem> militaryUnitOptions = new();
+            //List<OptionItem> MaritalStatusOptions = new();
+            //List<OptionItem> NationalityOptions = new();
+            //List<OptionItem> GenderOptions = new();
+
+
+            //DataSet ddlDs = await requestDataLoad
+            //      .GetDataLoadDataSetAsync(ddlParameters);
+
+            //static List<OptionItem> ReadOptions(
+            //    DataSet source,
+            //    int tableIndex,
+            //    string textColumn,
+            //    string valueColumn)
+            //{
+            //    if (tableIndex < 0 ||
+            //        tableIndex >= source.Tables.Count)
+            //    {
+            //        throw new InvalidOperationException(
+            //            $"DDL table index {tableIndex} not found.");
+            //    }
+
+            //    DataTable table = source.Tables[tableIndex];
+
+            //    if (!table.Columns.Contains(textColumn) ||
+            //        !table.Columns.Contains(valueColumn))
+            //    {
+            //        throw new InvalidOperationException(
+            //            $"DDL columns mismatch at table {tableIndex}.");
+            //    }
+
+            //    var options = new List<OptionItem>();
+
+            //    foreach (DataRow row in table.Rows)
+            //    {
+            //        string value = row[valueColumn]
+            //            ?.ToString()?.Trim() ?? "";
+
+            //        string text = row[textColumn]
+            //            ?.ToString()?.Trim() ?? "";
+
+            //        if (!string.IsNullOrEmpty(value))
+            //        {
+            //            options.Add(new OptionItem
+            //            {
+            //                Value = value,
+            //                Text = text
+            //            });
+            //        }
+            //    }
+
+            //    if (options.Count == 0)
+            //    {
+            //        options.Add(new OptionItem
+            //        {
+            //            Value = "-1",
+            //            Text = "لاتوجد خيارات"
+            //        });
+            //    }
+
+            //    return options;
+            //}
+
+            ////rankOptions = ReadOptions(
+            ////    ddlDs,
+            ////    2,
+            ////    "rankNameA",
+            ////    "rankID");
+
+            //militaryUnitOptions = ReadOptions(
+            //    ddlDs,
+            //    3,
+            //    "militaryUnitName_A",
+            //    "militaryUnitID");
+
+            //MaritalStatusOptions = ReadOptions(
+            //    ddlDs,
+            //    4,
+            //    "maritalStatusName_A",
+            //    "maritalStatusID");
+
+            //NationalityOptions = ReadOptions(
+            //    ddlDs,
+            //    5,
+            //    "nationalityName_A",
+            //    "nationalityID");
+
+            //GenderOptions = ReadOptions(
+            //    ddlDs,
+            //    6,
+            //    "genderName_A",
+            //    "genderID");
+
+           
+
+
+
+
+            // END DDL
 
             // ---------------------- DDLValues ----------------------
 
-            JsonResult? result;
-            string json;
+            // JsonResult? result;
+            // string json;
 
-            //// ---------------------- rankOptions ----------------------
-            result = await _CrudController.GetDDLValues(
-                "rankNameA", "rankID", "2", nameof(Residents), usersId, IdaraId, HostName
-           ) as JsonResult;
-
-
-            json = JsonSerializer.Serialize(result!.Value);
-
-            rankOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-            //// ---------------------- militaryUnitOptions ----------------------
-            result = await _CrudController.GetDDLValues(
-                "militaryUnitName_A", "militaryUnitID", "3", nameof(Residents), usersId, IdaraId, HostName
-           ) as JsonResult;
+            // //// ---------------------- rankOptions ----------------------
+            // result = await _CrudController.GetDDLValues(
+            //     "rankNameA", "rankID", "2", nameof(Residents), usersId, IdaraId, HostName
+            //) as JsonResult;
 
 
-            json = JsonSerializer.Serialize(result!.Value);
+            // json = JsonSerializer.Serialize(result!.Value);
 
-            militaryUnitOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-            //// ---------------------- MaritalStatus ----------------------
-            result = await _CrudController.GetDDLValues(
-                "maritalStatusName_A", "maritalStatusID", "4", nameof(Residents), usersId, IdaraId, HostName
-           ) as JsonResult;
-
-
-            json = JsonSerializer.Serialize(result!.Value);
-
-            MaritalStatusOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-            //// ---------------------- Nationality ----------------------
-            result = await _CrudController.GetDDLValues(
-                "nationalityName_A", "nationalityID", "5", nameof(Residents), usersId, IdaraId, HostName
-           ) as JsonResult;
+            // rankOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+            // //// ---------------------- militaryUnitOptions ----------------------
+            // result = await _CrudController.GetDDLValues(
+            //     "militaryUnitName_A", "militaryUnitID", "3", nameof(Residents), usersId, IdaraId, HostName
+            //) as JsonResult;
 
 
-            json = JsonSerializer.Serialize(result!.Value);
+            // json = JsonSerializer.Serialize(result!.Value);
 
-            NationalityOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
-            //// ---------------------- Gender ----------------------
-            result = await _CrudController.GetDDLValues(
-                "genderName_A", "genderID", "6", nameof(Residents), usersId, IdaraId, HostName
-           ) as JsonResult;
+            // militaryUnitOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+            // //// ---------------------- MaritalStatus ----------------------
+            // result = await _CrudController.GetDDLValues(
+            //     "maritalStatusName_A", "maritalStatusID", "4", nameof(Residents), usersId, IdaraId, HostName
+            //) as JsonResult;
 
 
-            json = JsonSerializer.Serialize(result!.Value);
+            // json = JsonSerializer.Serialize(result!.Value);
 
-            GenderOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+            // MaritalStatusOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+            // //// ---------------------- Nationality ----------------------
+            // result = await _CrudController.GetDDLValues(
+            //     "nationalityName_A", "nationalityID", "5", nameof(Residents), usersId, IdaraId, HostName
+            //) as JsonResult;
+
+
+            // json = JsonSerializer.Serialize(result!.Value);
+
+            // NationalityOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
+            // //// ---------------------- Gender ----------------------
+            // result = await _CrudController.GetDDLValues(
+            //     "genderName_A", "genderID", "6", nameof(Residents), usersId, IdaraId, HostName
+            //) as JsonResult;
+
+
+            // json = JsonSerializer.Serialize(result!.Value);
+
+            // GenderOptions = JsonSerializer.Deserialize<List<OptionItem>>(json)!;
 
             //// ---------------------- END DDL ----------------------
             ///
@@ -206,7 +330,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             ["NationalID"] = "رقم الهوية",
                             ["GeneralNo"] = "الرقم العام",
 
-                            ["LastActionDate"] = "تاريخ الاخلاء",
+                            //["LastActionDate"] = "تاريخ الاخلاء",
                             ["WaitingClassName"] = "فئة سجل الانتظار",
                             ["WaitingOrderTypeName"] = "نوع سجل الانتظار",
                             ["ActionNote"] = "ملاحظات",
@@ -248,6 +372,13 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             bool isBillsID = c.ColumnName.Equals("BillsID", StringComparison.OrdinalIgnoreCase);
                             bool isWaitingClassName = c.ColumnName.Equals("WaitingClassName", StringComparison.OrdinalIgnoreCase);
                             bool ismeterscount = c.ColumnName.Equals("meterscount", StringComparison.OrdinalIgnoreCase);
+                            bool isLastActionDate = c.ColumnName.Equals("LastActionDate", StringComparison.OrdinalIgnoreCase);
+                            
+                            
+                            bool isPrintManagerCount = c.ColumnName.Equals("PrintManagerCount ", StringComparison.OrdinalIgnoreCase);
+                            bool isPrintManagerName = c.ColumnName.Equals("PrintManagerName ", StringComparison.OrdinalIgnoreCase);
+                            bool isPrintManagerRank = c.ColumnName.Equals("PrintManagerRank ", StringComparison.OrdinalIgnoreCase);
+                            bool isPrintManagerPosition = c.ColumnName.Equals("PrintManagerPosition ", StringComparison.OrdinalIgnoreCase);
 
 
 
@@ -260,7 +391,10 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                                 //if u want to hide any column 
                                 ,
                                 Visible = !(isActionID || isWaitingClassID || isWaitingOrderTypeID || iswaitingClassSequence
-                                || isresidentInfoID || isIdaraId   || isAssignPeriodID || isbuildingDetailsID || isLastActionID  || isWaitingOrderTypeName || isWaitingListOrder || isLastActionTypeID || isLastActionDecisionNo || isLastActionDecisionDate || isCanExit|| isBillsID || isWaitingClassName|| ismeterscount)
+                                || isresidentInfoID || isIdaraId   || isAssignPeriodID || isbuildingDetailsID || isLastActionID  
+                                || isWaitingOrderTypeName || isWaitingListOrder || isLastActionTypeID || isLastActionDecisionNo 
+                                || isLastActionDecisionDate || isCanExit|| isBillsID || isWaitingClassName || ismeterscount 
+                                || isLastActionDate || isPrintManagerPosition || isPrintManagerRank || isPrintManagerName || isPrintManagerCount)
                             });
                         }
 
@@ -311,13 +445,19 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.BuildingTypeDataSetError = ex.Message;
+                ViewBag.BuildingTypeDataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
 
             var currentUrl = Request.Path + Request.QueryString;
+            var selectedResidentUrl = !string.IsNullOrWhiteSpace(NationalID_)
+    ? Url.Action(
+        "HousingExit",
+        "Housing",
+        new { NID = NationalID_.Trim() }) ?? currentUrl
+    : currentUrl;
 
 
             // UPDATE fields
@@ -326,41 +466,38 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "HOUSINGEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
+
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
                 new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
                 new FieldConfig { Name = "p02", Label = "residentInfoID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p14", Label = "الترتيب", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p15", Label = "الاسم", Type = "text", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p03", Label = "رقم الهوية الوطنية", Type = "text", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p04", Label = "الرقم العام", Type = "text", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p15", Label = "الاسم", Type = "text", ColCss = "4", Readonly = true },
+                new FieldConfig { Name = "p03", Label = "رقم الهوية الوطنية", Type = "text", ColCss = "2", Readonly = true },
+                new FieldConfig { Name = "p04", Label = "الرقم العام", Type = "text", ColCss = "2", Readonly = true },
                 new FieldConfig { Name = "p07", Label = "WaitingClassID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p08", Label = "فئة سجل الانتظار", Type = "text", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p08", Label = "فئة سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المبنى", Type = "text", ColCss = "2", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "2", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "hidden", ColCss = "3",Required=false },
 
 
                 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3",Required = true },
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = false },
 
 
-                new FieldConfig { Name = "p12", Label = "ملاحظات", Type = "textarea", ColCss = "6",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
+                new FieldConfig { Name = "p12", Label = "ملاحظات", Type = "textarea", ColCss = "12",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
 
                 new FieldConfig { Name = "p13", Label = "IdaraId", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p16", Label = "LastActionTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p17", Label = "buildingActionTypeResidentAlias", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p19", Label = "buildingDetailsNo", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p20", Label = "AssignPeriodID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p21", Label = "LastActionID", Type = "hidden", ColCss = "3", Readonly = true },
 
@@ -372,13 +509,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "HOUSINGEXITPENALTYRECORD" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -393,23 +526,24 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المبنى", Type = "text", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3", Readonly = true },
 
 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "text", ColCss = "3",Required = true,Readonly = true },
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = true,Readonly = true },
 
 
-                new FieldConfig { Name = "p40", Label = "اجمالي مبلغ الغرامة", Type = "text",TextMode="money_sar", ColCss = "6",Required = true,HelpText="يجب كتابة مجموع اجمالي الغرامات على الساكن وفي حال عدم وجود غرامات كتابة المبلغ صفر*",Icon = "/img/Saudi_Riyal_Symbol.svg",MaxLength=18 },
+                new FieldConfig { Name = "p40", Label = "اجمالي مبلغ الغرامة", Type = "text",TextMode="money_sar", ColCss = "2",Required = true,HelpText="يجب كتابة مجموع اجمالي الغرامات على الساكن وفي حال عدم وجود غرامات كتابة المبلغ صفر*",Icon = "/img/Saudi_Riyal_Symbol.svg",MaxLength=18 },
 
                 new FieldConfig { Name = "p41", Label = "BillsID", Type = "hidden", ColCss = "6",Required = true },
 
-                new FieldConfig { Name = "p31", Label = "تفاصيل الغرامة", Type = "textarea", ColCss = "6",Required = true,HelpText="يجب كتابة اسباب الغرامة لاظهارها للمستفيد وقت التحصيل*",MaxLength=4000,Icon="fa fa-pen" },
+                new FieldConfig { Name = "p31", Label = "تفاصيل الغرامة", Type = "textarea", ColCss = "4",Required = true,HelpText="يجب كتابة اسباب الغرامة لاظهارها للمستفيد وقت التحصيل*",MaxLength=4000,Icon="fa fa-pen" },
 
                 new FieldConfig { Name = "p13", Label = "IdaraId", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p16", Label = "LastActionTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p17", Label = "buildingActionTypeResidentAlias", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p19", Label = "buildingDetailsNo", Type = "hidden", ColCss = "3", Readonly = true },
+                
                 new FieldConfig { Name = "p20", Label = "AssignPeriodID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p21", Label = "LastActionID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p42", Label = "meterscount", Type = "hidden", ColCss = "3", Readonly = true },
@@ -422,13 +556,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "EDITHOUSINGEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -443,11 +573,11 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "hidden", ColCss = "3" },
 
 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3",Required = true },
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = true },
 
 
                 new FieldConfig { Name = "p12", Label = "ملاحظات", Type = "textarea", ColCss = "12",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
@@ -468,13 +598,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "CANCELHOUSINGEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -489,14 +615,15 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المبنى", Type = "text", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3", Readonly = true },
 
 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "text", ColCss = "3",Required = true, Readonly = true },
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = true, Readonly = true },
 
 
-                new FieldConfig { Name = "p26", Label = "ملاحظات", Type = "textarea", ColCss = "12",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
+                new FieldConfig { Name = "p26", Label = "ملاحظات", Type = "textarea", ColCss = "6",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
 
                 new FieldConfig { Name = "p13", Label = "IdaraId", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p16", Label = "LastActionTypeID", Type = "hidden", ColCss = "3", Readonly = true },
@@ -514,13 +641,10 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "SENDHOUSINGEXITTOFINANCE" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectErrorUrl", Type = "hidden", Value = selectedResidentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -535,11 +659,11 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3", Readonly = true },
 
 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "text", ColCss = "3",Required = true, Readonly = true},
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = true, Readonly = true},
 
 
                 new FieldConfig { Name = "p26", Label = "ملاحظات", Type = "textarea", ColCss = "6",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
@@ -561,13 +685,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "APPROVEHOUSINGEXIT" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = HostName },
                 new FieldConfig { Name = "redirectUrl",     Type = "hidden", Value = currentUrl },
                 new FieldConfig { Name = "redirectAction",     Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 // selection context
                 new FieldConfig { Name = rowIdField, Type = "hidden" },
                 // hidden p01 actually posted to SP
@@ -582,11 +702,11 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p09", Label = "WaitingOrderTypeID", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p10", Label = "نوع سجل الانتظار", Type = "hidden", ColCss = "3", Readonly = true },
                 new FieldConfig { Name = "p18", Label = "buildingDetailsID", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p43", Label = "OccupentDate", Type = "hidden", ColCss = "3", Readonly = true },
-                new FieldConfig { Name = "p44", Label = "ExitDate", Type = "hidden", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p43", Label = "تاريخ السكن", Type = "date", ColCss = "3", Readonly = true },
+                new FieldConfig { Name = "p44", Label = "تاريخ الاخلاء", Type = "date", ColCss = "3", Readonly = true },
 
 
-                new FieldConfig { Name = "p22", Label = "تاريخ الاخلاء", Type = "text", ColCss = "3",Required = true, Readonly = true },
+                new FieldConfig { Name = "p22", Label = "LastActionDate", Type = "hidden", ColCss = "3",Required = true, Readonly = true },
 
 
                 new FieldConfig { Name = "p26", Label = "ملاحظات", Type = "textarea", ColCss = "12",Required = true,HelpText="لايجب ان يتجاوز النص 1000 حرف*",MaxLength=1000 },
@@ -630,7 +750,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
                     ShowEdit = canHOUSINGHousingExit,
                     ShowEdit1 = canHOUSINGEXITPENALTYRECORD,
-                    ShowEdit2 = canEDITHOUSINGHousingExit,
+                    ShowEdit2 = false,
+                    //ShowEdit2 = canEDITHOUSINGHousingExit,
                     ShowDelete = canCANCELHOUSINGHousingExit,
                     ShowDelete1 = canSENDHOUSINGHousingExitTOFINANCE,
                     ShowDelete2 = canAPPROVEHousingExit,
@@ -767,8 +888,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         IsEdit = true,
                         OpenModal = true,
 
-                        ModalTitle = "",
-                        ModalMessage = "",
+                        ModalTitle = "طلب اخلاء جديد",
+                        ModalMessage = "تنبيه : تاريخ الاخلاء هو تاريخ تسجيل الاخلاء بالنظام ولايمكن التراجع عن ذلك ",
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
 
@@ -820,8 +941,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         IsEdit = true,
                         OpenModal = true,
 
-                        ModalTitle = "",
-                        ModalMessage = "",
+                        ModalTitle = "تسجيل / تعديل الغرامات",
+                        ModalMessage = "تنبيه: لايمكن تعديل مبلغ الغرامه بعد ارسال طلب الاخلاء للتدقيق المالي .",
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
 
@@ -854,7 +975,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             {
                                 Field = "LastActionTypeID",
                                 Op = "notin",
-                                Value = "54,59,60",
+                                Value = "54,59,60,3",
                                 Message = "لايمكن تسجيل او تعديل غرامات الاخلاء",
                                 Priority = 3
                             },
@@ -874,7 +995,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         OpenModal = true,
 
                         ModalTitle = "",
-                        ModalMessage = "",
+                        ModalMessage = "تعديل تاريخ الاخلاء بعد انتهاء التدقيق المالي سوف يعيد الطلب للقسم المسوؤل عن التدقيق المالي لاعادة النظر",
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
 
@@ -905,7 +1026,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                             {
                                  Field = "LastActionTypeID",
                                 Op = "notin",
-                                Value = "54,59,60",
+                                //Value = "54,59,60",
+                                Value = "999",
                                 Message = "لايمكن تعديل اخلاء مستفيد",
                                 Priority = 3
                             },
@@ -924,8 +1046,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         IsEdit = true,
                         OpenModal = true,
 
-                        ModalTitle = "",
-                        ModalMessage = "",
+                        ModalTitle = "الغاء اخلاء مستفيد",
+                        ModalMessage = "تنبيه : عند الغاء طلب الاخلاء لايمكن وتنفيذ طلب جديد سيعتبر الاخلاء الجديد بتاريخ يوم تسجيل الاخلاء بالنظام",
+                        
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
 
@@ -934,7 +1057,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         OpenForm = new FormConfig
                         {
                             FormId = "BuildingTypeEditForm",
-                            Title = "",
+                            Title = "الغاء اخلاء مستفيد",
                             Method = "post",
                             ActionUrl = "/crud/update",
                             SubmitText = "حفظ التعديلات",
@@ -957,7 +1080,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                                 Field = "LastActionTypeID",
                                 Op = "notin",
                                 Value = "54,59,60",
-                                Message = "لايمكن الغاء اخلاء مستفيد",
+                                
+                                Message = "لايمكن الغاء اخلاء مستفيد بعد ارسال الطلب للتدقيق المالي",
                                 Priority = 3
                             },
                           }
@@ -973,8 +1097,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         IsEdit = true,
                         OpenModal = true,
 
-                        ModalTitle = "",
-                        ModalMessage = "",
+                        ModalTitle = "ارسال للتدقيق المالي",
+                        ModalMessage = "تنبيه : بعد ارسال الطلب للتدقيق المالي لايمكن التراجع عنه ولايمكن الغاء الاخلاء. ولايمكن اضافة اعفاء او اتخاذ اي اجراء اخر",
                         ModalMessageClass = "bg-red-50 text-red-700",
                         ModalMessageIcon = "fa-solid fa-triangle-exclamation",
 
@@ -1245,13 +1369,22 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                                 PillCssClass="pill pill-gray",
                                 PillMode="replace"
                             },
+                                new TableStyleRule
+                            {
+                                Target="row", Field="LastActionTypeID", Op="eq", Value="57", Priority=1,
+                                PillEnabled=true,
+                                PillField="buildingActionTypeResidentAlias",
+                                PillTextField="buildingActionTypeResidentAlias",
+                                PillCssClass="pill pill-red",
+                                PillMode="replace"
+                            },
                                new TableStyleRule
                             {
                                 Target="row", Field="LastActionTypeID", Op="eq", Value="54", Priority=1,
                                 PillEnabled=true,
                                 PillField="buildingActionTypeResidentAlias",
                                 PillTextField="buildingActionTypeResidentAlias",
-                                PillCssClass="pill pill-red",
+                                PillCssClass="pill pill-orange",
                                 PillMode="replace"
                             }
                         };
@@ -1265,6 +1398,26 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 PageTitle = dsModel.PageTitle,
                 PanelTitle = dsModel.PanelTitle,
                 PanelIcon = "fa-solid fa-user-group",
+                Panel = new SmartPagePanelConfig
+                {
+                    Show = true,
+                    ShowIcon = true,
+                    ShowSubtitle = true,
+                    ShowDescription = true,
+                    ShowBadges = true,
+                    Layout = "compact",
+                    Title = "اخلاء المستفيدين",
+                    Subtitle = "تنفيذ الاخلاء للمستفيدين الساكنين حاليا ",
+                    Description = "تنبيه مهم: تاريخ الاخلاء هو تاريخ يوم تنفيذه بالنظام ولايمكن الغاءه بعد ارسال الطلب للتدقيق المالي او بعد تغيير حالة المنزل ",
+                    Icon = "fa-user-group",
+                    Badges = new List<SmartPagePanelBadge>
+                    {
+                        new() { Label = "البحث", Value = "البحث عن المستفيد", Icon = "fa-solid fa-search", Tone = "success" },
+                        new() { Label = "بدء الاجراء", Value = "انشاء طلب الاخلاء", Icon = "fa-solid fa-sign-out", Tone = "info" },
+                        new() { Label = "اكمال الاجراء", Value = "التدقيق المالي وتنفيذ القراءات في حال وجود عدادات مقروءة", Icon = "fa-solid fa-money-bill-wave", Tone = "default" },
+                        new() { Label = "اعتماد الاخلاء", Value = "اعتماد الاخلاء بعد انتهاء التدقيق المالي وتحصيل كل مطالبات المستفيد", Icon = "fa-solid fa-check", Tone = "default" },
+                    }
+                },
                 TableDS = dsModelHasRows ? dsModel : null
             };
 
@@ -1390,6 +1543,81 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 {
                     return Content($"لم يتم العثور على البيانات المطلوبة. معرف السجل: {rowId}, عدد السجلات: {rowsList.Count}");
                 }
+
+
+
+
+
+                // تاريخ الإخلاء من قاعدة البيانات
+                string exitDateRaw = selectedRow
+                    .GetValueOrDefault("p44")?
+                    .ToString()?.Trim() ?? "";
+
+                if (!DateTime.TryParseExact(
+                    exitDateRaw,
+                    "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out DateTime exitDate))
+                {
+                    return Content(
+                        "لا يمكن إصدار خطاب إيقاف الحسم لعدم وجود تاريخ إخلاء صحيح.");
+                }
+
+                // التاريخ الميلادي
+                string gregorianExitDate = exitDate.ToString(
+                    "yyyy-MM-dd",
+                    System.Globalization.CultureInfo.InvariantCulture);
+
+                // التاريخ الهجري حسب تقويم أم القرى
+                var umAlQura = new System.Globalization.UmAlQuraCalendar();
+
+                if (exitDate < umAlQura.MinSupportedDateTime ||
+                    exitDate > umAlQura.MaxSupportedDateTime)
+                {
+                    return Content(
+                        "تاريخ الإخلاء خارج النطاق المدعوم للتحويل إلى تقويم أم القرى.");
+                }
+
+                string hijriExitDate =
+                    $"{umAlQura.GetYear(exitDate):0000}/" +
+                    $"{umAlQura.GetMonth(exitDate):00}/" +
+                    $"{umAlQura.GetDayOfMonth(exitDate):00}";
+
+
+
+                // بيانات مدير إدارة الموظف الذي يطبع
+                int managerCount = Convert.ToInt32(
+                    selectedRow.GetValueOrDefault("PrintManagerCount") ?? 0);
+
+                if (managerCount != 1)
+                {
+                    return Content(
+                        managerCount == 0
+                            ? "لا يوجد مدير نشط مسجل لإدارتك."
+                            : "يوجد أكثر من مدير نشط لإدارتك؛ يرجى مراجعة بيانات المديرين.");
+                }
+
+                string managerName = selectedRow
+                    .GetValueOrDefault("PrintManagerName")?
+                    .ToString()?.Trim() ?? "";
+
+                string managerRank = selectedRow
+                    .GetValueOrDefault("PrintManagerRank")?
+                    .ToString()?.Trim() ?? "";
+
+                string managerPosition = selectedRow
+                    .GetValueOrDefault("PrintManagerPosition")?
+                    .ToString()?.Trim() ?? "";
+
+                if (string.IsNullOrWhiteSpace(managerName) ||
+                    string.IsNullOrWhiteSpace(managerRank) ||
+                    string.IsNullOrWhiteSpace(managerPosition))
+                {
+                    return Content(
+                        "بيانات مدير الإدارة غير مكتملة؛ لا يمكن إصدار الخطاب.");
+                }
+
 
                 // Extract data from selected row
                 string residentName = selectedRow.GetValueOrDefault("p15")?.ToString() ?? "";
@@ -1583,7 +1811,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             LetterBlockFactory.Spacer(15),
 
             LetterBlockFactory.TextBlock(
-                "مدير فرع الشؤون الإدارية والمالية للقوات البرية بالمنطقة الجنوبية",
+                "مدير فرع الشؤون الإدارية والمالية للقوات البرية",
                 fontSize: 13,
                 bold: true,
                 align: TextAlign.Center,
@@ -1604,7 +1832,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
             // Text Justify + LineHeight
              LetterBlockFactory.TextBlock(
-                 $"الموضح  هويته بعاليه قام بإخلاء الوحدة السكنية الموضحة اعلاه اعتبارا من 1447/10/07 هـ موافق 2025-03-26 م\n" +
+                 $"الموضح هويته بعاليه قام بإخلاء الوحدة السكنية الموضحة أعلاه اعتبارًا من {hijriExitDate} هـ الموافق \u200E{gregorianExitDate}\u200E م\n" +
                   $"\n" +
                  $"لذا نأمل ايقاف حسم قيمة الإيجار والخدمات الخاصة بالوحدة السكنية اعتبارا من تاريخ اخلاء الوحدة السكنية وإكمال اللازم من قبلكم , \n"+
                   $"\n" +
@@ -1655,39 +1883,53 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             //    paddingBottom: 20),
 
             // Signature block
-             LetterBlockFactory.TextBlock(
-                "العميد المهندس \n\n ",
-                fontSize: 13,
-                align: TextAlign.Left,
-                paddingTop: 10,
-                bold:true,
-                paddingLeft: 90,
-                lineHeight: 2.7f),
+             // Signature block - بيانات مدير الإدارة
 
-            LetterBlockFactory.TextBlock(
-                " بندر أحمد راشد الأحمري ",
-                fontSize: 13,
-                align: TextAlign.Left,
-                paddingTop: 10,
-                bold:true,
-                paddingLeft: 75,
-                lineHeight: 2.7f),
-            LetterBlockFactory.TextBlock(
-                " مدير إدارة مدينة الملك فيصل العسكرية",
-                fontSize: 13,
-                align: TextAlign.Left,
-                paddingTop: 10,
-                bold:true,
-                paddingLeft: 35,
-                lineHeight: 2.7f),
-            LetterBlockFactory.TextBlock(
-                " للتشغيل والصيانة بالمنطقة الجنوبية",
-                fontSize: 13,
-                align: TextAlign.Left,
-                paddingTop: 10,
-                bold:true,
-                paddingLeft: 45,
-                lineHeight: 2.7f)
+                // توقيع المدير - تنسيق موحد
+ LetterBlockFactory.Spacer(10),
+
+ 
+ // توقيع مدير الإدارة
+
+ // الرتبة
+ LetterBlockFactory.TextBlock(
+     managerRank,
+     fontSize: 12,
+     bold: true,
+     align: TextAlign.Center,
+     paddingTop: 10,
+     paddingBottom: 0,
+     paddingLeft: 15,
+     paddingRight: 260),
+
+ // مساحة فارغة للتوقيع اليدوي
+ LetterBlockFactory.Spacer(35),
+
+ // اسم المدير
+ LetterBlockFactory.TextBlock(
+     managerName,
+     fontSize: 12,
+     bold: true,
+     align: TextAlign.Center,
+     paddingTop: 0,
+     paddingBottom: 4,
+     paddingLeft: 15,
+     paddingRight: 260),
+
+ // المنصب
+ LetterBlockFactory.TextBlock(
+     managerPosition,
+     fontSize: 12,
+     bold: true,
+     align: TextAlign.Center,
+     paddingTop: 0,
+     paddingBottom: 10,
+     paddingLeft: 15,
+     paddingRight: 260,
+     lineHeight: 1.6f)
+
+
+
         }
                 };
 

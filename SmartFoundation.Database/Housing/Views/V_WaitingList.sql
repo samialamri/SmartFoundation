@@ -1,13 +1,4 @@
-﻿
-
-
-
-
-
-
-
-
-CREATE VIEW [Housing].[V_WaitingList]
+CREATE   VIEW [Housing].[V_WaitingList]
 AS
 WITH d AS
 (
@@ -21,7 +12,9 @@ WITH d AS
     FROM Housing.BuildingAction b
     INNER JOIN Housing.BuildingAction x
         ON x.buildingActionParentID = b.buildingActionID
-    WHERE b.buildingActionTypeID_FK in(1,7)
+        AND x.buildingActionActive = 1
+        AND x.buildingActionTypeID_FK <> 18
+    WHERE b.buildingActionTypeID_FK in(1,7,25)
       AND b.buildingActionActive = 1
 
     UNION ALL
@@ -38,6 +31,7 @@ WITH d AS
         ON x.buildingActionParentID = d.buildingActionID
 
         where x.buildingActionActive = 1
+        AND x.buildingActionTypeID_FK <> 18
 ),
 leaf AS
 (
@@ -50,14 +44,16 @@ leaf AS
         ROW_NUMBER() OVER
         (
             PARTITION BY d.RootActionID
-            ORDER BY d.Lvl DESC, d.buildingActionID DESC
+            ORDER BY CONVERT(date, COALESCE(sortAction.buildingActionDate, sortAction.entryDate)) DESC, sortAction.entryDate DESC, d.Lvl DESC, d.buildingActionID DESC
         ) AS rn
-    FROM d
+    FROM d INNER JOIN Housing.BuildingAction sortAction ON sortAction.buildingActionID = d.buildingActionID
     WHERE NOT EXISTS
     (
         SELECT 1
         FROM Housing.BuildingAction ch
         WHERE ch.buildingActionParentID = d.buildingActionID
+        AND ch.buildingActionActive = 1
+        AND ch.buildingActionTypeID_FK <> 18
     )
 )
 SELECT
@@ -115,10 +111,11 @@ SELECT
 
     la.buildingActionNote AS LastActionNote,
     la.entryDate AS LastActionEntryDate,
+    custody.CustdyRecord AS CustdyRecord,
     la.entryData AS LastActionEntryData,
     la.ExtendReasonTypeID_FK as LastActionExtendReasonTypeID,
     rd.IdaraId_FK ResidentIdaraID,
-    la.OccupentDate,
+    COALESCE(la.OccupentDate, occupancyAction.OccupentDate) AS OccupentDate,
     la.ExitDate
     
 FROM Housing.BuildingAction b
@@ -127,10 +124,22 @@ LEFT JOIN leaf l
    AND l.rn = 1
 LEFT JOIN Housing.BuildingAction la
     ON la.buildingActionID = l.buildingActionID
+OUTER APPLY
+(
+    SELECT TOP (1) occupancy.OccupentDate
+    FROM d occupancyNode
+    JOIN Housing.BuildingAction occupancy
+      ON occupancy.buildingActionID = occupancyNode.buildingActionID
+    WHERE occupancyNode.RootActionID = b.buildingActionID
+      AND occupancy.buildingActionTypeID_FK = 2
+      AND occupancy.OccupentDate IS NOT NULL
+    ORDER BY occupancy.OccupentDate DESC, occupancy.buildingActionID DESC
+) occupancyAction
 LEFT JOIN Housing.BuildingActionType bt
     ON bt.buildingActionTypeID = l.buildingActionTypeID_FK
-LEFT JOIN Housing.ResidentInfo ri
+INNER JOIN Housing.ResidentInfo ri
     ON ri.residentInfoID = b.residentInfoID_FK
+    AND ri.residentInfoActive = 1
 
 -- ✅ اختر آخر ResidentDetails Active فقط (بدون تكرار)
 OUTER APPLY (
@@ -152,10 +161,23 @@ LEFT JOIN dbo.Idara it
     ON l.IdaraId_FK = it.idaraID
 LEFT JOIN dbo.Idara toidara
     ON la.buildingActionExtraInt1 = toidara.idaraID
-WHERE b.buildingActionTypeID_FK in(1,7)
-  AND b.buildingActionActive = 1;
+
+    OUTER APPLY
+(
+    SELECT TOP (1)
+        c.CustdyRecord
+    FROM Housing.fn_BuildingAction_ChainToRoot(la.buildingActionID) c
+    WHERE NULLIF(LTRIM(RTRIM(c.CustdyRecord)), N'') IS NOT NULL
+    ORDER BY c.Lvl DESC
+) custody
+
+
+WHERE b.buildingActionTypeID_FK in(1,7,25)
+  AND b.buildingActionActive = 1
+  AND b.residentInfoID_FK is not null;
 
 GO
+
 EXECUTE sp_addextendedproperty @name = N'MS_DiagramPane1', @value = N'[0E232FF0-B466-11cf-A24F-00AA00A3EFFF, 1.00]
 Begin DesignProperties = 
    Begin PaneConfigurations = 
@@ -297,5 +319,9 @@ End
 
 
 GO
+
 EXECUTE sp_addextendedproperty @name = N'MS_DiagramPaneCount', @value = 1, @level0type = N'SCHEMA', @level0name = N'Housing', @level1type = N'VIEW', @level1name = N'V_WaitingList';
+
+
+GO
 

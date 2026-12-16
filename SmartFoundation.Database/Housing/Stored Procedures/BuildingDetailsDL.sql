@@ -47,37 +47,16 @@ BEGIN
                 ,br.buildingRentStartDate
                 ,br.buildingRentEndDate
                 ,bd.IdaraId_FK
-                ,isnull(bat.buildingActionTypeBuildingAlias,N'لايوجد اجراء مسجل بالنظام') buildingActionTypeBuildingAlias
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 1) ElectrcityServices
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 2) WaterServices
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 3) GasServices
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 1) ElectrcityServicesView
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 2) WaterServicesView
-                ,(select Top(1) count(*) 
-                from Housing.BuildingDetailsMeterServices m 
-                where m.BuildingDetailsID_FK = bd.buildingDetailsID 
-                and m.BuildingDetailsMeterServicesActive = 1 
-                and m.MeterServicesTypeID_FK = 3) GasServicesView
+                ,ISNULL(
+                            gf.LastActionTypeBuildingAlias,
+                            N'لايوجد اجراء مسجل بالنظام'
+                        ) AS buildingActionTypeBuildingAlias
+                ,ISNULL(serviceSummary.ElectrcityServices, 0) ElectrcityServices
+                ,ISNULL(serviceSummary.WaterServices, 0) WaterServices
+                ,ISNULL(serviceSummary.GasServices, 0) GasServices
+                ,ISNULL(serviceSummary.ElectrcityServices, 0) ElectrcityServicesView
+                ,ISNULL(serviceSummary.WaterServices, 0) WaterServicesView
+                ,ISNULL(serviceSummary.GasServices, 0) GasServicesView
                 
                
                
@@ -90,9 +69,18 @@ BEGIN
             inner join [DATACORE].[Housing].[BuildingClass] bc on bd.buildingClassID_FK = bc.buildingClassID
             left  join [DATACORE].[Housing].[BuildingRent] br on bd.buildingDetailsID = br.buildingDetailsID_FK and br.buildingRentActive = 1 and br.buildingRentStartDate <= GETDATE() and (br.buildingRentEndDate >= GETDATE() or br.buildingRentEndDate is null)
             left join [DATACORE].[Housing].[BuildingRentType] brt on br.buildingRentTypeID_FK = brt.buildingRentTypeID and brt.buildingRentTypeActive =1
-            LEFT join [DATACORE].[Housing].[V_LastActionForBuilding] lb on bd.buildingDetailsID = lb.buildingDetailsID
-            left join DATACORE.Housing.BuildingAction ba on lb.buildingActionID = ba.buildingActionID and ba.buildingActionActive = 1
-            LEFT join DATACORE.Housing.BuildingActionType bat on ba.buildingActionTypeID_FK = bat.buildingActionTypeID and bat.buildingActionTypeActive = 1
+            INNER JOIN [DATACORE].[Housing].[V_GetGeneralListForBuilding] gf ON gf.buildingDetailsID = bd.buildingDetailsID
+            LEFT JOIN
+            (
+                SELECT
+                      buildingService.BuildingDetailsID_FK
+                    , SUM(CASE WHEN buildingService.MeterServicesTypeID_FK = 1 THEN 1 ELSE 0 END) ElectrcityServices
+                    , SUM(CASE WHEN buildingService.MeterServicesTypeID_FK = 2 THEN 1 ELSE 0 END) WaterServices
+                    , SUM(CASE WHEN buildingService.MeterServicesTypeID_FK = 3 THEN 1 ELSE 0 END) GasServices
+                FROM Housing.BuildingDetailsMeterServices buildingService
+                WHERE buildingService.BuildingDetailsMeterServicesActive = 1
+                GROUP BY buildingService.BuildingDetailsID_FK
+            ) serviceSummary ON serviceSummary.BuildingDetailsID_FK = bd.buildingDetailsID
             WHERE bd.buildingDetailsActive = 1 and m.militaryLocationActive = 1 and bt.buildingTypeActive = 1 
             and but.buildingUtilityTypeActive = 1 and m.militaryLocationActive = 1 
             and bc.buildingClassActive = 1 
@@ -125,7 +113,7 @@ BEGIN
             -- MilitaryLocation DDL
             SELECT r.militaryLocationID, r.militaryLocationName_A
             FROM [DATACORE].[Housing].[MilitaryLocation] r
-            WHERE r.militaryLocationActive = 1 --and (r.IdaraId_FK = @idaraID or r.IdaraId_FK is null);
+            WHERE r.militaryLocationActive = 1 and (r.IdaraId_FK = @idaraID or r.IdaraId_FK is null);
 
 
             
@@ -138,17 +126,46 @@ BEGIN
 
             -- services
 
-            select 
-             (select count(*) from Housing.MeterServiceTypeLinkedWithIdara m 
-                inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
-                where m.MeterServiceTypeLinkedWithIdaraActive = 1 and m.Idara_FK = @idaraID and m.MeterServiceTypeID_FK = 1) ElectrictyService
-                ,(select count(*) from Housing.MeterServiceTypeLinkedWithIdara m 
-                  inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
-                where m.MeterServiceTypeLinkedWithIdaraActive = 1 and m.Idara_FK = @idaraID and m.MeterServiceTypeID_FK = 2) WaterService
-                ,(select count(*) from Housing.MeterServiceTypeLinkedWithIdara m
-                  inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
-                  where m.MeterServiceTypeLinkedWithIdaraActive = 1 and m.Idara_FK = @idaraID and m.MeterServiceTypeID_FK = 3) GasService
+            --select 
+            -- (select count(*) from Housing.MeterServiceTypeLinkedWithIdara m 
+            --    inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
+            --    where m.MeterServiceTypeLinkedWithIdaraActive = 1 and (m.Idara_FK = @idaraID or m.Idara_FK is null) and m.MeterServiceTypeID_FK = 1) ElectrictyService
+            --    ,(select count(*) from Housing.MeterServiceTypeLinkedWithIdara m 
+            --      inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
+            --    where m.MeterServiceTypeLinkedWithIdaraActive = 1 and (m.Idara_FK = @idaraID or m.Idara_FK is null) and m.MeterServiceTypeID_FK = 2) WaterService
+            --    ,(select count(*) from Housing.MeterServiceTypeLinkedWithIdara m
+            --      inner join Housing.MeterServiceTypeFixedAmount f on m.MeterServiceTypeID_FK = f.MeterServiceTypeID_FK
+            --      where m.MeterServiceTypeLinkedWithIdaraActive = 1 and (m.Idara_FK = @idaraID or m.Idara_FK is null) and m.MeterServiceTypeID_FK = 3) GasService
 
+
+            -- services
+SELECT
+    CONVERT(BIT, CASE WHEN EXISTS
+    (
+        SELECT 1
+        FROM Housing.MeterServiceTypeLinkedWithIdara m
+        WHERE m.MeterServiceTypeLinkedWithIdaraActive = 1
+          AND (m.Idara_FK = @idaraID OR m.Idara_FK IS NULL)
+          AND m.MeterServiceTypeID_FK = 1
+    ) THEN 1 ELSE 0 END) AS ElectrictyService,
+
+    CONVERT(BIT, CASE WHEN EXISTS
+    (
+        SELECT 1
+        FROM Housing.MeterServiceTypeLinkedWithIdara m
+        WHERE m.MeterServiceTypeLinkedWithIdaraActive = 1
+          AND (m.Idara_FK = @idaraID OR m.Idara_FK IS NULL)
+          AND m.MeterServiceTypeID_FK = 2
+    ) THEN 1 ELSE 0 END) AS WaterService,
+
+    CONVERT(BIT, CASE WHEN EXISTS
+    (
+        SELECT 1
+        FROM Housing.MeterServiceTypeLinkedWithIdara m
+        WHERE m.MeterServiceTypeLinkedWithIdaraActive = 1
+          AND (m.Idara_FK = @idaraID OR m.Idara_FK IS NULL)
+          AND m.MeterServiceTypeID_FK = 3
+    ) THEN 1 ELSE 0 END) AS GasService;
 
 
                   --- is rent 
@@ -158,3 +175,6 @@ BEGIN
 
            
 END
+
+GO
+

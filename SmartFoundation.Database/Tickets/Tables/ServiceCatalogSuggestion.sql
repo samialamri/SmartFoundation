@@ -1,19 +1,26 @@
-﻿CREATE TABLE [Tickets].[ServiceCatalogSuggestion] (
-    [serviceCatalogSuggestionID]     BIGINT          IDENTITY (1, 1) NOT NULL,
-    [IdaraID_FK]                     BIGINT          NULL,
-    [TicketID_FK]                    BIGINT          NULL,
-    [requesterTypeID_FK]             INT             NULL,
-    [proposedServiceName]            NVARCHAR (200)  NULL,
-    [proposedCategoryName]           NVARCHAR (200)  NULL,
-    [proposedTargetDSDID_FK]         BIGINT          NULL,
-    [reviewedByUsersID_FK]           BIGINT          NULL,
-    [reviewDecision]                 NVARCHAR (50)   NULL,
-    [reviewNotes]                    NVARCHAR (4000) NULL,
-    [reviewedAt]                     DATETIME        NULL,
-    [serviceCatalogSuggestionActive] BIT             NULL,
-    CONSTRAINT [PK_ServiceCatalogSuggestion] PRIMARY KEY CLUSTERED ([serviceCatalogSuggestionID] ASC),
-    CONSTRAINT [FK_ServiceCatalogSuggestion_Idara] FOREIGN KEY ([IdaraID_FK]) REFERENCES [dbo].[Idara] ([idaraID]),
-    CONSTRAINT [FK_ServiceCatalogSuggestion_RequesterType] FOREIGN KEY ([requesterTypeID_FK]) REFERENCES [Tickets].[RequesterType] ([requesterTypeID]),
-    CONSTRAINT [FK_ServiceCatalogSuggestion_Ticket] FOREIGN KEY ([TicketID_FK]) REFERENCES [Tickets].[Ticket] ([ticketID])
+CREATE TABLE [Tickets].[ServiceCatalogSuggestion] (
+    [serviceCatalogSuggestionID] BIGINT          IDENTITY (1, 1) NOT NULL,
+    [sourceTicketID_FK]          BIGINT          NULL,
+    [idaraID_FK]                 INT             NOT NULL,
+    [proposedServiceName_A]      NVARCHAR (500)  NULL,
+    [proposedServiceName_E]      NVARCHAR (500)  NULL,
+    [proposedServiceDesc]        NVARCHAR (2000) NULL,
+    [proposedTargetDSDID_FK]     INT             NULL,
+    [proposedPriorityID_FK]      INT             NULL,
+    [approvalStatus]             NVARCHAR (50)   NULL,
+    [approvedByUserID]           INT             NULL,
+    [approvalDate]               DATETIME        NULL,
+    [approvalNotes]              NVARCHAR (2000) NULL,
+    [createdServiceID_FK]        BIGINT          NULL,
+    [suggestionActive]           BIT             NULL,
+    [entryDate]                  DATETIME        CONSTRAINT [DF_Tickets_ServiceCatalogSuggestion_entryDate] DEFAULT (getdate()) NULL,
+    [entryData]                  NVARCHAR (20)   NULL,
+    [hostName]                   NVARCHAR (200)  NULL,
+    [proposedServiceDesc_A]      NVARCHAR (2000) NULL,
+    [approvalNotes_A]            NVARCHAR (2000) NULL,
+    CONSTRAINT [PK_Tickets_ServiceCatalogSuggestion] PRIMARY KEY CLUSTERED ([serviceCatalogSuggestionID] ASC)
 );
+
+
+GO
 

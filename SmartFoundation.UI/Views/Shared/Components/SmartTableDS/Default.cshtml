@@ -26,8 +26,10 @@
         autoRefresh = true,
         columns = Model.Columns ?? new List<TableColumn>(),
         actions = Model.RowActions ?? new List<TableAction>(),
+        // selectable = Model.Selectable,
+        // singleSelect = true,
         selectable = Model.Selectable,
-        singleSelect = true,
+        singleSelect = !Model.AllowMultipleSelection,
         rowIdField = Model.RowIdField ?? "Id",
         rows = Model.Rows ?? new List<Dictionary<string, object?>>(),
         toolbar = Model.Toolbar ?? new TableToolbarConfig(),
@@ -354,10 +356,10 @@
                                         class="btn"
                                         x-bind:class="[
                                             'btn-' + (act.action.color ?? 'secondary'),
-                                            !act.enable || (act.action.requireSelection && selectedKeys.size !== 1) ? 'cursor-not-allowed opacity-50' : ''
+                                    !act.enable || isToolbarSelectionBlocked(act.action) ? 'cursor-not-allowed opacity-50' : ''
                                         ]"
                                         x-on:click="act.enable ? doAction(act.action, act.action.requireSelection ? getSingleSelection() : null) : toastr.warning('هذا الإجراء غير متاح حالياً')"
-                                        x-bind:disabled="!act.enable || (act.action.requireSelection && selectedKeys.size !== 1)">
+                                        x-bind:disabled="!act.enable || isToolbarSelectionBlocked(act.action)">
 
                                     <template x-if="act.action.icon && !(act.action.icon.startsWith('/') || act.action.icon.includes('.svg') || act.action.icon.includes('.png') || act.action.icon.includes('.jpg') || act.action.icon.includes('.jpeg') || act.action.icon.includes('.webp'))">
                                         <i x-bind:class="act.action.icon"></i>
@@ -396,13 +398,13 @@
                                                   x-bind:key="actIdx">
 
                                             <span class="sf-tipwrap"
-                                                  x-bind:data-tip="!act.enable ? 'هذا الإجراء غير متاح حالياً' : (act.action.requireSelection && selectedKeys.size !== 1) ? 'يتطلب اختيار صف' : null">
+                                                  x-bind:data-tip="!act.enable ? 'هذا الإجراء غير متاح حالياً' : isToolbarSelectionBlocked(act.action) ? 'يتطلب اختيار صف' : null">
 
                                                 <button type="button"
                                                         class="sf-actions-menu__item"
                                                         x-bind:class="!act.enable ? 'cursor-not-allowed opacity-50' : ''"
                                                         x-on:click="act.enable ? (doAction(act.action, act.action.requireSelection ? getSingleSelection() : null), closeAllMenus()) : toastr.warning('هذا الإجراء غير متاح حالياً')"
-                                                        x-bind:disabled="!act.enable || (act.action.requireSelection && selectedKeys.size !== 1)">
+                                                        x-bind:disabled="!act.enable || isToolbarSelectionBlocked(act.action)">
 
                                                     <template x-if="act.action.icon && !(act.action.icon.startsWith('/') || act.action.icon.includes('.svg') || act.action.icon.includes('.png') || act.action.icon.includes('.jpg') || act.action.icon.includes('.jpeg') || act.action.icon.includes('.webp'))">
                                                         <i x-bind:class="[act.action.icon, 'sf-actions-menu__icon']"></i>
@@ -573,6 +575,16 @@
 
                                         <span class="sf-th-title" x-text="columnHeaderLabel(col)"></span>
 
+                                        <template x-if="col.tooltip">
+                                            <span class="sf-th-hint" tabindex="0" role="note"
+                                                  style="flex:none;display:inline-flex;align-items:center;color:inherit;opacity:.8;font-size:.8rem;cursor:help;"
+                                                  x-bind:title="col.tooltip"
+                                                  x-bind:aria-label="col.tooltip"
+                                                  x-on:click.stop>
+                                                <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                                            </span>
+                                        </template>
+
                                         <template x-if="isSmartHeader() && enableColumnHeaderMenu">
                                             <button type="button"
                                                 class="sf-th-menu__btn"
@@ -689,13 +701,26 @@
                     </thead>
 
                     <tbody>
-                        <template x-if="loading">
-                            <tr>
-                                <td x-bind:colspan="visibleColumns().length + (selectable ? 1 : 0) + (hasRowEndActions() ? 1 : 0)" class="td-loading">
-                                    <i class="fa fa-spinner animate-spin"></i> جاري التحميل...
-                                </td>
-                            </tr>
-                        </template>
+                        
+                    <template x-if="loading">
+                        <tr>
+                            <td x-bind:colspan="visibleColumns().length + (selectable ? 1 : 0) + (hasRowEndActions() ? 1 : 0)"
+                                class="td-loading">
+                    
+                                <div class="flex w-full items-center justify-center gap-2 py-6"
+                                     dir="rtl">
+                    
+                                    <i class="fa fa-spinner animate-spin"></i>
+                    
+                                    <span class="whitespace-nowrap">
+                                        جاري التحميل...
+                                    </span>
+                    
+                                </div>
+                            </td>
+                        </tr>
+                    </template>
+
 
                         <template x-if="!loading && error">
                             <tr>
@@ -730,9 +755,24 @@
                                 </td>
 
                                 <template x-for="col in visibleColumns()" x-bind:key="col.field">
+
                                     <td class="td-cell"
-                                        x-bind:class="[col.align, col.truncate ? 'truncate-cell' : '', applyStyleRules(row, col, 'cell'), enableCellCopy ? 'sf-copy-cell' : '', enableCellCopy ? 'hover:bg-gray-50' : '']"
+                                        x-bind:class="[
+                                        col.align,
+                                        col.truncate && !col.wrapText ? 'truncate-cell' : '',
+                                        col.wrapText ? 'sf-wrap-cell' : '',
+                                        applyStyleRules(row, col, 'cell'),
+                                        enableCellCopy ? 'sf-copy-cell' : '',
+                                        enableCellCopy ? 'hover:bg-gray-50' : ''
+                                        ]"
+                                        x-bind:style="col.wrapText
+                                        ? 'width:' + (col.width || '350px')
+                                        + ';min-width:' + (col.minWidth || '350px')
+                                        + ';max-width:' + (col.maxWidth || col.width || '350px')
+                                        + ';'
+                                        : ''"
                                         x-on:dblclick.stop="enableCellCopy && copyCell(row, col, $event)">
+
 
                                         <template x-if="hasCellPill(row, col)">
                                             <span x-bind:class="cellPillClass(row, col)"
@@ -1033,7 +1073,9 @@
 
             <template x-teleport="body">
                 <template x-if="modal.open">
-                    <div class="sf-modal-backdrop" x-transition.opacity>
+                    <div class="sf-modal-backdrop"
+     x-bind:class="{ 'sf-modal-backdrop--drawer': modal.fromDrawer }"
+     x-transition.opacity>
                         <div class="sf-modal" role="dialog" aria-modal="true" x-transition>
                             <div class="sf-modal-header">
                                 <h3 x-html="renderModalTitleHtml()"></h3>

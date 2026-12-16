@@ -30,8 +30,11 @@
         Model ?? new List<MenuItem>(),
         new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
 
+    var showDashboardButton =
+Context.Session.GetString("CanViewDashboard") == "1";
 
-  
+    
+
 }
 
 
@@ -68,14 +71,27 @@
             <div class="flex items-center gap-0">
 
 
-                <!-- روابط سريعة - الشاشة التفاعلية -->
-                <nav class="me-4 flex flex-none items-center gap-0.5" dir="rtl" aria-label="روابط سريعة">
-                    <a href="/HousingCommandCenterDashboard/Index" target="_blank" 
-                       class="sf-header-action-btn sf-dashboard-btn">
-                        <i class="fa-solid fa-chart-pie"></i>
-                        <span>الشاشة التفاعلية</span>
-                    </a>
-                </nav>
+                @if (showDashboardButton)
+                {
+                    <!-- روابط سريعة - الشاشة التفاعلية -->
+                    <nav class="me-4 flex flex-none items-center gap-0.5"
+                         dir="rtl" aria-label="روابط سريعة">
+                        <form method="post"
+                              action="/HousingCommandCenterDashboard/Launch"
+                              target="_blank"
+                              style="margin:0">
+
+                            @Html.AntiForgeryToken()
+
+                            <button type="submit"
+                                    class="sf-header-action-btn sf-dashboard-btn"
+                                    style="cursor:pointer">
+                                <i class="fa-solid fa-chart-pie"></i>
+                                <span>الشاشة التفاعلية</span>
+                            </button>
+                        </form>
+                    </nav>
+                }
 
                 <!-- روابط سريعة -->
                 <nav class="me-4 flex flex-none items-center gap-0.5" dir="rtl" aria-label="روابط سريعة">
@@ -223,12 +239,12 @@
             <a href="/Dashboard"
                class="flex flex-col items-center justify-center gap-3 rounded-md py-2 transition hover:bg-white/10">
 
-                <img src="../img/Royal_Saudi_Land_Forces.png"
+                <img src="../img/ppng.png"
                      class="h-20"
                      alt="KFMC Logo" />
 
                 <span class="text-md mt-2 text-center font-neutral-500 text-white">
-                    المنصة الإلكترونية الموحدة للإدارة الهندسية والأشغال بالقوات البرية
+                    المنصة الإلكترونية الموحدة 
                 </span>
 
             </a>
@@ -403,7 +419,7 @@
                                    autocomplete="new-password"
                                    class="block w-full rounded-lg border border-slate-600 bg-slate-700 p-2.5 pe-10 text-sm text-white focus:border-emerald-500 focus:ring-emerald-500"
                                    placeholder="أدخل كلمة المرور الجديدة"
-                                   minlength="6"
+                                   minlength="12"
                                    required>
                                     <button type="button"
                                             class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 hover:text-white"
@@ -412,7 +428,7 @@
                                         <i class="fa-solid fa-eye"></i>
                                     </button>
                                 </div>
-                        <p class="mt-1 text-xs text-slate-400">الحد الأدنى 8 خانات حروف انجليزية وارقام</p>
+                        <p class="mt-1 text-xs text-slate-400">الحد الأدنى 12 خانة حروف انجليزية وارقام</p>
                     </div>
 
                     <!-- Confirm Password -->
@@ -451,7 +467,7 @@
                         <ul class="mt-2 space-y-1 text-xs text-slate-400">
                             <li id="check-length" class="flex items-center gap-2">
                                 <i class="fa-solid fa-circle-xmark text-red-400"></i>
-                                <span>8 خانات على الأقل</span>
+                                <span>12 خانة على الأقل</span>
                             </li>
                             <li id="check-uppercase" class="flex items-center gap-2">
                                 <i class="fa-solid fa-circle-xmark text-red-400"></i>
@@ -588,7 +604,7 @@
                                            autocomplete="new-password"
                                            class="block w-full rounded-lg border border-slate-600 bg-slate-700 p-2.5 pe-12 text-sm text-white focus:border-red-500 focus:ring-red-500 md:p-3 md:text-base"
                                            placeholder="أدخل كلمة المرور الجديدة"
-                                           minlength="8"
+                                           minlength="12"
                                            required>
                                     <button type="button"
                                             class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 hover:text-white"
@@ -597,7 +613,7 @@
                                         <i class="fa-solid fa-eye"></i>
                                     </button>
                                 </div>
-                                <p class="mt-1 text-xs text-slate-400">الحد الأدنى 8 خانات (حرف كبير، حرف صغير، رقم)</p>
+                                <p class="mt-1 text-xs text-slate-400">الحد الأدنى 12 خانة (حرف كبير، حرف صغير، رقم)</p>
                             </div>
 
                             <!-- Confirm Password -->
@@ -633,7 +649,7 @@
                                 <ul class="mt-2 space-y-1 text-xs text-slate-400">
                                     <li id="force-check-length" class="flex items-center gap-2">
                                         <i class="fa-solid fa-circle-xmark text-red-400"></i>
-                                        <span>8 خانات على الأقل</span>
+                                        <span>12 خانة على الأقل</span>
                                     </li>
                                     <li id="force-check-uppercase" class="flex items-center gap-2">
                                         <i class="fa-solid fa-circle-xmark text-red-400"></i>

@@ -1,5 +1,4 @@
-﻿
-CREATE PROCEDURE [Housing].[HousingExtendSP] 
+﻿CREATE PROCEDURE [Housing].[HousingExtendSP] 
 (
       @Action                               NVARCHAR(200)
     , @ActionID                             BIGINT          = NULL
@@ -117,6 +116,38 @@ BEGIN
        
 
 
+            /* HS_SWAP_EXTEND_GUARD_BEGIN */
+            DECLARE @HSGuardResident BIGINT = TRY_CONVERT(BIGINT,@residentInfoID),
+                    @HSGuardHome BIGINT = TRY_CONVERT(BIGINT,@buildingDetailsID),
+                    @HSGuardLast BIGINT = TRY_CONVERT(BIGINT,@LastActionID),
+                    @HSGuardLock INT, @HSGuardResource NVARCHAR(255);
+            IF @HSGuardResident IS NULL OR @HSGuardHome IS NULL OR @HSGuardLast IS NULL
+               OR @IdaraID_INT IS NULL OR @IdaraID_INT <= 0
+                THROW 50001,N'سياق المستفيد أو المنزل أو الإدارة غير صحيح.',1;
+            SET @HSGuardResource=CONCAT(N'Housing.Occupancy:',@IdaraID_INT,N':',@HSGuardHome);
+            EXEC @HSGuardLock=sys.sp_getapplock @Resource=@HSGuardResource,
+                @LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+            IF @HSGuardLock<0
+                THROW 50001,N'تجري معالجة أخرى للمنزل؛ يرجى إعادة المحاولة.',1;
+            IF NOT EXISTS
+            (
+                SELECT 1 FROM Housing.V_Occupant w
+                JOIN Housing.BuildingDetails b ON b.buildingDetailsID=w.buildingDetailsID
+                JOIN Housing.BuildingAction a ON a.buildingActionID=w.LastActionID
+                WHERE w.ActionID=@ActionID AND w.residentInfoID=@HSGuardResident
+                  AND w.buildingDetailsID=@HSGuardHome AND w.LastActionID=@HSGuardLast
+                  AND w.LastActionTypeID=2 AND w.IdaraId=@IdaraID_INT
+                  AND w.LastActionIdaraID=@IdaraID_INT AND w.ResidentIdaraID=@IdaraID_INT
+                  AND b.IdaraId_FK=@IdaraID_INT AND b.buildingDetailsActive=1
+                  AND a.residentInfoID_FK=@HSGuardResident AND a.buildingDetailsID_FK=@HSGuardHome
+                  AND a.IdaraId_FK=@IdaraID_INT AND a.buildingActionActive=1
+                  AND NOT EXISTS(SELECT 1 FROM Housing.BuildingAction child
+                    WHERE child.buildingActionParentID=a.buildingActionID AND child.buildingActionActive=1)
+            ) THROW 50001,N'تغير سياق الإمهال؛ حدّث الصفحة وأعد المحاولة.',1;
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails d WITH (READCOMMITTEDLOCK)
+                       WHERE d.residentInfoID_FK=@HSGuardResident AND d.IsReleased=0)
+                THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_EXTEND_GUARD_END */
             IF @ActionID IS NULL
             BEGIN
                 ;THROW 50001, N'رقم السجل مطلوب للتحديث', 1;
@@ -916,6 +947,38 @@ BEGIN
        
 
 
+       DECLARE
+      @InsuranceAmountValue              DECIMAL(18, 2)
+    , @RemainingValue                    DECIMAL(18, 2)
+    , @InsuranceAmountWithRemainingValue DECIMAL(18, 2)
+    , @CurrentLastActionTypeID            INT
+    , @InsuranceRequired                 BIT;
+
+
+SET @InsuranceAmountValue =
+    TRY_CONVERT
+    (
+        DECIMAL(18, 2),
+        NULLIF(LTRIM(RTRIM(@InsuranceAmount)), N'')
+    );
+
+
+SET @RemainingValue =
+    TRY_CONVERT
+    (
+        DECIMAL(18, 2),
+        NULLIF(LTRIM(RTRIM(@Remaining)), N'')
+    );
+
+
+SET @InsuranceAmountWithRemainingValue =
+    TRY_CONVERT
+    (
+        DECIMAL(18, 2),
+        NULLIF(LTRIM(RTRIM(@InsuranceAmountWithRemaining)), N'')
+    );
+
+
             IF @ActionID IS NULL
             BEGIN
                 ;THROW 50001, N'رقم السجل مطلوب للتحديث', 1;
@@ -965,10 +1028,33 @@ BEGIN
             END
 
 
-            if(@InsuranceAmountWithRemaining = 0.00 or @InsuranceAmountWithRemaining = 0.00)
-            BEGIN
-                ;THROW 50001, N'لايمكن ان يكون التأمين الاحترازي صفر', 1;
-            END
+            IF @InsuranceAmountValue IS NULL
+BEGIN
+    ;THROW 50001, N'قيمة مبلغ التأمين الاحترازي غير صحيحة', 1;
+END;
+
+
+IF @RemainingValue IS NULL
+BEGIN
+    ;THROW 50001, N'قيمة المتبقي غير صحيحة', 1;
+END;
+
+
+IF @InsuranceAmountWithRemainingValue IS NULL
+BEGIN
+    ;THROW 50001, N'إجمالي التأمين الاحترازي مع المتبقي غير صحيح', 1;
+END;
+
+
+IF @InsuranceAmountWithRemainingValue <= 0
+BEGIN
+    ;THROW 50001, N'لا يمكن أن يكون التأمين الاحترازي صفراً أو أقل من صفر', 1;
+END;
+
+            --if(@InsuranceAmountWithRemaining = 0 or @InsuranceAmountWithRemaining = 0)
+            --BEGIN
+            --    ;THROW 50001, N'لايمكن ان يكون التأمين الاحترازي صفر', 1;
+            --END
 
 
               INSERT INTO  Housing.BuildingAction
@@ -1181,3 +1267,6 @@ BEGIN
         ;THROW;
     END CATCH
 END
+
+GO
+

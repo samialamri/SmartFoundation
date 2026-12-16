@@ -15,6 +15,21 @@ BEGIN
 	-- SET NOCOUNT ON added to prevent extra result sets from
 	-- interfering with SELECT statements.
 	SET NOCOUNT ON;
+
+
+    -- تحميل سجلات المحضر المطلوب مرة واحدة
+-- قبل عمليات الربط وتتبع السلاسل
+
+SELECT w.*
+INTO #AssignStatusWaiting
+FROM Housing.V_WaitingList w
+WHERE w.AssignPeriodID = @AssignPeriodID
+  AND w.IdaraId = @idaraID
+  AND w.LastActionTypeID IN (27,38,39,40,41,42,45);
+
+CREATE NONCLUSTERED INDEX
+    IX_AssignStatusWaiting_ActionID
+ON #AssignStatusWaiting (ActionID);
 	   
   -- Assign Data
 
@@ -40,30 +55,128 @@ BEGIN
             w.residentInfoID,
             w.LastActionTypeID,
             w.LastActionID,
+            
+            
+            CASE AllocationState.StatusOrder
+                WHEN 1 THEN
+                    N'تم التخصيص له في هذا المحضر وبانتظار المعالجة'
+            
+                WHEN 2 THEN
+                    N'تم التخصيص له في هذا المحضر وتمت معالجته'
+            
+                ELSE
+                    N'لم يتم التخصيص له في هذا المحضر'
+            END AS AssignmentPeriodStatus,
+
+            CASE AllocationState.StatusOrder
+                WHEN 1 THEN
+                    1
+            
+                WHEN 2 THEN
+                   2
+            
+                ELSE
+                    3
+            END AS AssignmentPeriodStatusint,
+            
+            
+
             ba.buildingActionTypeResidentAlias,
+
             w.buildingDetailsID,
             w.buildingDetailsNo,
-            b.militaryLocationName_A,
+            ml.militaryLocationName_A,
             isnull(w.LastActionNote,w.ActionNote) ActionNote,
             w.IdaraId,
             w.AssignPeriodID,
-            isnull((select count(*) FROM Housing.V_WaitingList w  WHERE w.AssignPeriodID = 20 and w.LastActionTypeID in (38,40) ),0) Count_,
+
+SUM(
+    CASE
+        WHEN w.LastActionTypeID IN (38, 40)
+            THEN 1
+        ELSE 0
+    END
+) OVER () AS Count_,
             
             rd.militaryUnitName_A
             
             
             
             
-    FROM Housing.V_WaitingList w 
+    FROM #AssignStatusWaiting w
     INNER JOIN Housing.V_GetFullResidentDetails rd 
         ON w.residentInfoID = rd.residentInfoID
         Inner Join Housing.BuildingActionType ba on w.LastActionTypeID = ba.buildingActionTypeID
-        left join Housing.V_GetGeneralListForBuilding b on w.buildingDetailsID = b.buildingDetailsID
+        LEFT JOIN Housing.BuildingDetails bd
+    ON bd.buildingDetailsID = w.buildingDetailsID
+
+LEFT JOIN Housing.MilitaryLocation ml
+    ON ml.militaryLocationID = bd.militaryLocationID_FK
+        
+-- التحقق من تخصيص المنزل داخل المحضر المحدد
+OUTER APPLY
+(
+    SELECT TOP (1)
+        h.buildingActionID AS AllocationActionID
+    FROM Housing.fn_BuildingAction_ChainToRoot(
+        w.LastActionID
+    ) h
+    WHERE h.AssignPeriodID_FK = @AssignPeriodID
+      AND h.buildingActionTypeID_FK IN (38, 40)
+      AND h.residentInfoID_FK = w.residentInfoID
+    ORDER BY h.buildingActionID DESC
+) CurrentAllocation
+
+-- تحديد الحالة والترتيب مرة واحدة
+CROSS APPLY
+(
+    SELECT
+        CASE
+            WHEN CurrentAllocation.AllocationActionID IS NOT NULL
+                 AND w.LastActionTypeID IN (38, 40)
+            THEN 1
+
+            WHEN CurrentAllocation.AllocationActionID IS NOT NULL
+                 AND w.LastActionTypeID IN (39, 41, 42, 45)
+            THEN 2
+
+            ELSE 3
+        END AS StatusOrder
+) AllocationState
+
     WHERE w.AssignPeriodID = @AssignPeriodID
       AND w.IdaraId = @idaraID
-      AND  w.LastActionTypeID in (38,39,40,41,42,45)
-      AND (w.InAssignPeriod = 0 or w.InAssignPeriod is null)
-      order by   w.waitingClassSequence asc
+      --AND  w.LastActionTypeID in (38,39,40,41,42,45)
+      AND w.LastActionTypeID IN (27,38,39,40,41,42,45)
+      
+
+ORDER BY
+
+    -- 1: مخصص له وينتظر المعالجة
+    -- 2: مخصص له وتمت معالجته
+    -- 3: لم يتم تخصيص منزل له
+    AllocationState.StatusOrder ASC,
+
+    -- ترتيب الإجراءات داخل كل مجموعة
+    CASE
+        WHEN w.LastActionTypeID = 38 THEN 1
+        WHEN w.LastActionTypeID = 40 THEN 2
+        WHEN w.LastActionTypeID = 45 THEN 3
+        WHEN w.LastActionTypeID = 39 THEN 4
+        WHEN w.LastActionTypeID = 41 THEN 5
+        WHEN w.LastActionTypeID = 42 THEN 6
+        WHEN w.LastActionTypeID = 27 THEN 7
+        ELSE 999
+    END ASC,
+
+    w.ActionDecisionDate ASC,
+    w.GeneralNo ASC,
+    w.ActionID ASC;
+
+
+
+      --AND (w.InAssignPeriod = 0 or w.InAssignPeriod is null)
+      --order by   w.waitingClassSequence asc
       --or w.LastActionTypeID in (2,3,18,19,20,21,22,23,24,26,27,28,33,34,35)
 
 
@@ -102,3 +215,6 @@ BEGIN
 
    
 END
+
+GO
+

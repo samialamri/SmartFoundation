@@ -1,18 +1,21 @@
-﻿CREATE TABLE [Tickets].[ServiceSLAPolicy] (
-    [serviceSLAPolicyID]                          BIGINT   IDENTITY (1, 1) NOT NULL,
-    [IdaraID_FK]                                  BIGINT   NULL,
-    [serviceID_FK]                                BIGINT   NULL,
-    [ticketPriorityID_FK]                         INT      NULL,
-    [responseTargetMinutes]                       INT      NULL,
-    [resolutionTargetMinutes]                     INT      NULL,
-    [serviceSLAPolicyAllowPause]                  BIT      NULL,
-    [serviceSLAPolicyRequiresMajorIncidentReview] BIT      NULL,
-    [serviceSLAPolicyEffectiveFrom]               DATETIME NULL,
-    [serviceSLAPolicyEffectiveTo]                 DATETIME NULL,
-    [serviceSLAPolicyActive]                      BIT      NULL,
-    CONSTRAINT [PK_ServiceSLAPolicy] PRIMARY KEY CLUSTERED ([serviceSLAPolicyID] ASC),
-    CONSTRAINT [FK_ServiceSLAPolicy_Idara] FOREIGN KEY ([IdaraID_FK]) REFERENCES [dbo].[Idara] ([idaraID]),
-    CONSTRAINT [FK_ServiceSLAPolicy_Service] FOREIGN KEY ([serviceID_FK]) REFERENCES [Tickets].[Service] ([serviceID]),
-    CONSTRAINT [FK_ServiceSLAPolicy_TicketPriority] FOREIGN KEY ([ticketPriorityID_FK]) REFERENCES [Tickets].[TicketPriority] ([ticketPriorityID])
+CREATE TABLE [Tickets].[ServiceSLAPolicy] (
+    [serviceSLAPolicyID]                 BIGINT         IDENTITY (1, 1) NOT NULL,
+    [idaraID_FK]                         INT            NOT NULL,
+    [serviceID_FK]                       BIGINT         NOT NULL,
+    [priorityID_FK]                      INT            NOT NULL,
+    [firstResponseTargetMinutes]         INT            NULL,
+    [assignmentTargetMinutes]            INT            NULL,
+    [operationalCompletionTargetMinutes] INT            NULL,
+    [finalClosureTargetMinutes]          INT            NULL,
+    [effectiveFrom]                      DATETIME       NULL,
+    [effectiveTo]                        DATETIME       NULL,
+    [slaPolicyActive]                    BIT            NULL,
+    [entryDate]                          DATETIME       CONSTRAINT [DF_Tickets_ServiceSLAPolicy_entryDate] DEFAULT (getdate()) NULL,
+    [entryData]                          NVARCHAR (20)  NULL,
+    [hostName]                           NVARCHAR (200) NULL,
+    CONSTRAINT [PK_Tickets_ServiceSLAPolicy] PRIMARY KEY CLUSTERED ([serviceSLAPolicyID] ASC)
 );
+
+
+GO
 

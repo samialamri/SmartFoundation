@@ -1,5 +1,4 @@
-﻿
-CREATE PROCEDURE [Housing].[WaitingListByResidentSP] 
+﻿CREATE PROCEDURE [Housing].[WaitingListByResidentSP] 
 (
       @Action                       NVARCHAR(200)
     , @ActionID                     BIGINT          = NULL
@@ -130,6 +129,130 @@ BEGIN
 
          IF @Action IN(N'MOVEWAITINGLIST',N'DELETERESIDENTALLWAITINGLIST')
         BEGIN
+    /* HS_C4_WAITING_BEGIN: shared gate for the two approved operations */
+    DECLARE @HS4Resident BIGINT=TRY_CONVERT(BIGINT,@residentInfoID_FK),@HS4Resource NVARCHAR(255),@HS4Lock INT;
+    IF @HS4Resident IS NULL OR @HS4Resident<=0 OR @IdaraID_INT IS NULL OR @IdaraID_INT<=0
+        THROW 50001,N'بيانات المستفيد أو الإدارة غير صحيحة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentHousing:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentOccupancy:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    IF (SELECT COUNT_BIG(*) FROM Housing.ResidentDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND residentDetailsActive=1)<>1
+       OR NOT EXISTS(SELECT 1 FROM Housing.ResidentDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND residentDetailsActive=1 AND IdaraId_FK=@IdaraID_INT)
+       OR NOT EXISTS(SELECT 1 FROM Housing.ResidentInfo WITH (READCOMMITTEDLOCK) WHERE residentInfoID=@HS4Resident AND residentInfoActive=1)
+        THROW 50001,N'ملف المستفيد ليس في إدارتك حاليا.',1;
+    IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND IsReleased=0)
+        THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+    /* HS_C4_WAITING_END */
+
+            DECLARE @FinancialBalanceDetails TABLE
+            (
+                  IdaraID INT NULL
+                , BillChargeTypeID INT NULL
+                , Remaining DECIMAL(18, 2) NOT NULL
+            );
+
+            ;WITH BillBalances AS
+            (
+                SELECT
+                      IdaraID = b.idaraID_FK
+                    , b.BillChargeTypeID_FK
+                    , BuildingDetailsID = ISNULL(b.buildingDetailsID, -1)
+                    , Amount = SUM(ISNULL(b.TotalPrice, 0))
+                FROM Housing.Bills b
+                WHERE b.residentInfoID_FK = TRY_CONVERT(BIGINT, @residentInfoID_FK)
+                  AND b.BillActive = 1
+                GROUP BY b.idaraID_FK, b.BillChargeTypeID_FK, ISNULL(b.buildingDetailsID, -1)
+            ),
+            PaymentBalances AS
+            (
+                SELECT
+                      IdaraID = p.IdaraId_FK
+                    , p.BillChargeTypeID_FK
+                    , BuildingDetailsID = ISNULL(TRY_CONVERT(BIGINT, NULLIF(LTRIM(RTRIM(p.buildingDetailsID_FK)), N'')), -1)
+                    , Amount = SUM(ISNULL(p.amount, 0))
+                FROM Housing.BuildingPayment p
+                INNER JOIN Housing.DeductList d
+                    ON d.deductListID = p.deductListID_FK
+                WHERE p.residentInfoID_FK = TRY_CONVERT(BIGINT, @residentInfoID_FK)
+                  AND d.deductActive = 1
+                  AND p.buildingPayementActive = 1
+                  AND p.buildingPaymentLinkStatusID_FK = 1
+                GROUP BY
+                      p.IdaraId_FK
+                    , p.BillChargeTypeID_FK
+                    , ISNULL(TRY_CONVERT(BIGINT, NULLIF(LTRIM(RTRIM(p.buildingDetailsID_FK)), N'')), -1)
+            ),
+            FinancialBalances AS
+            (
+                SELECT
+                      IdaraID = COALESCE(b.IdaraID, p.IdaraID)
+                    , BillChargeTypeID = COALESCE(b.BillChargeTypeID_FK, p.BillChargeTypeID_FK)
+                    , Remaining = ISNULL(b.Amount, 0) - ISNULL(p.Amount, 0)
+                FROM BillBalances b
+                FULL OUTER JOIN PaymentBalances p
+                    ON p.IdaraID = b.IdaraID
+                   AND p.BillChargeTypeID_FK = b.BillChargeTypeID_FK
+                   AND p.BuildingDetailsID = b.BuildingDetailsID
+            )
+            INSERT INTO @FinancialBalanceDetails (IdaraID, BillChargeTypeID, Remaining)
+            SELECT IdaraID, BillChargeTypeID, Remaining
+            FROM FinancialBalances
+            WHERE Remaining <> 0;
+
+            IF EXISTS (SELECT 1 FROM @FinancialBalanceDetails)
+            BEGIN
+                DECLARE @FinancialDetails NVARCHAR(MAX);
+                DECLARE @FinancialMessage NVARCHAR(2048);
+
+                SELECT @FinancialDetails = STRING_AGG(CONVERT(NVARCHAR(MAX), detail.DetailText), N'، ')
+                FROM
+                (
+                    SELECT DetailText = CONCAT
+                    (
+                          CASE WHEN SUM(ABS(balance.Remaining)) > 0 AND balance.BalanceType = 1
+                               THEN N'مطالبة على المستفيد'
+                               ELSE N'مبلغ فائض للمستفيد'
+                          END
+                        , N' بقيمة '
+                        , CONVERT(NVARCHAR(50), CAST(SUM(ABS(balance.Remaining)) AS DECIMAL(18, 2)))
+                        , N' - نوع الاستحقاق: '
+                        , ISNULL(chargeType.BillChargeTypeName_A, CONCAT(N'رقم ', balance.BillChargeTypeID))
+                        , N' - الإدارة: '
+                        , ISNULL(idara.idaraLongName_A, CONCAT(N'رقم ', balance.IdaraID))
+                    )
+                    FROM
+                    (
+                        SELECT
+                              IdaraID
+                            , BillChargeTypeID
+                            , Remaining
+                            , BalanceType = CASE WHEN Remaining > 0 THEN 1 ELSE -1 END
+                        FROM @FinancialBalanceDetails
+                    ) balance
+                    LEFT JOIN Housing.BillChargeType chargeType
+                        ON chargeType.BillChargeTypeID = balance.BillChargeTypeID
+                    LEFT JOIN dbo.Idara idara
+                        ON idara.idaraID = balance.IdaraID
+                    GROUP BY
+                          balance.IdaraID
+                        , balance.BillChargeTypeID
+                        , balance.BalanceType
+                        , chargeType.BillChargeTypeName_A
+                        , idara.idaraLongName_A
+                ) detail;
+
+                SET @FinancialMessage = LEFT
+                (
+                    CONCAT(N'لا يمكن نقل أو إلغاء سجلات الانتظار لوجود استحقاقات مالية: ', @FinancialDetails),
+                    2048
+                );
+
+                ;THROW 50001, @FinancialMessage, 1;
+            END
+
             --IF NULLIF(LTRIM(RTRIM(@ActionID)), N'') IS NULL
             --BEGIN
             --    ;THROW 50001, N'يوجد خطأ بجلب بيانات سجل الانتظار - Action ID', 1;
@@ -249,8 +372,6 @@ BEGIN
             BEGIN
                 ;THROW 50001, N'ملف المستفيد ليس في ادارتك حاليا', 1;
             END
-
-
             INSERT INTO  Housing.BuildingAction
             (
                   buildingActionTypeID_FK
@@ -625,163 +746,163 @@ BEGIN
         ----------------------------------------------------------------
         -- INSERTOCCUBENTLETTER
         ----------------------------------------------------------------
-        ELSE IF @Action = N'INSERTOCCUBENTLETTER'
-        BEGIN
+        --ELSE IF @Action = N'INSERTOCCUBENTLETTER'
+        --BEGIN
 
-            IF EXISTS
-            (
-                SELECT 1
-                FROM  Housing.V_WaitingList w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  AND w.IdaraId = @IdaraID_INT
-                  AND w.ActionTypeID = 7
-            )
-            BEGIN
-                ;THROW 50001, N'يوجد خطاب تسكين للمستفيد بالنظام بنفس الادارة', 1;
-            END
+        --    IF EXISTS
+        --    (
+        --        SELECT 1
+        --        FROM  Housing.V_WaitingList w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          AND w.IdaraId = @IdaraID_INT
+        --          AND w.ActionTypeID = 7
+        --    )
+        --    BEGIN
+        --        ;THROW 50001, N'يوجد خطاب تسكين للمستفيد بالنظام بنفس الادارة', 1;
+        --    END
 
 
              
-             if exists(SELECT 1
-                FROM  Housing.V_MoveWaitingList w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  and w.IdaraId = @idaraID_FK
-                  )
-                  begin
+        --     if exists(SELECT 1
+        --        FROM  Housing.V_MoveWaitingList w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          and w.IdaraId = @idaraID_FK
+        --          )
+        --          begin
                   
-            if (
-                SELECT top(1) W.LastActionTypeID
-                FROM  Housing.V_MoveWaitingList w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  and w.IdaraId = @idaraID_FK 
-                  order by w.ActionID desc
-            ) = 33
+        --    if (
+        --        SELECT top(1) W.LastActionTypeID
+        --        FROM  Housing.V_MoveWaitingList w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          and w.IdaraId = @idaraID_FK 
+        --          order by w.ActionID desc
+        --    ) = 33
 
-            BEGIN
-                ;THROW 50001, N'لايمكن ادراج خطاب تسكين جديد للمستفيد لوجود طلب نقل له الى ادارة اخرى', 1;
-            END
+        --    BEGIN
+        --        ;THROW 50001, N'لايمكن ادراج خطاب تسكين جديد للمستفيد لوجود طلب نقل له الى ادارة اخرى', 1;
+        --    END
 
-            end
+        --    end
 
             
 
 
         
-            IF EXISTS
-            (
-                SELECT 1
-                FROM  Housing.V_WaitingList w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  AND w.LastActionTypeID in(19)
-                  AND w.IdaraId = @idaraID_FK
-            )
-            BEGIN
-                ;THROW 50001, N'تم الغاء جميع سجلات الانتظار للمستفيد مسبقا بسبب التقاعد', 1;
-            END
+        --    IF EXISTS
+        --    (
+        --        SELECT 1
+        --        FROM  Housing.V_WaitingList w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          AND w.LastActionTypeID in(19)
+        --          AND w.IdaraId = @idaraID_FK
+        --    )
+        --    BEGIN
+        --        ;THROW 50001, N'تم الغاء جميع سجلات الانتظار للمستفيد مسبقا بسبب التقاعد', 1;
+        --    END
 
 
             
-            IF EXISTS
-            (
-                SELECT 1
-                FROM  Housing.V_WaitingList w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  AND w.LastActionTypeID in (53)
-                  AND w.IdaraId = @idaraID_FK
-            )
-            BEGIN
-                ;THROW 50001, N'تم الغاء جميع سجلات الانتظار للمستفيد مسبقا بسبب الفصل', 1;
-            END
+        --    IF EXISTS
+        --    (
+        --        SELECT 1
+        --        FROM  Housing.V_WaitingList w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          AND w.LastActionTypeID in (53)
+        --          AND w.IdaraId = @idaraID_FK
+        --    )
+        --    BEGIN
+        --        ;THROW 50001, N'تم الغاء جميع سجلات الانتظار للمستفيد مسبقا بسبب الفصل', 1;
+        --    END
 
 
-              IF NOT EXISTS
-            (
-                SELECT 1
-                FROM  Housing.V_GetFullResidentDetails w
-                WHERE w.residentInfoID = @residentInfoID_FK
-                  AND w.IdaraID = @idaraID_FK
-            )
-            BEGIN
-                ;THROW 50001, N'ملف المستفيد ليس في ادارتك حاليا', 1;
-            END
+        --      IF NOT EXISTS
+        --    (
+        --        SELECT 1
+        --        FROM  Housing.V_GetFullResidentDetails w
+        --        WHERE w.residentInfoID = @residentInfoID_FK
+        --          AND w.IdaraID = @idaraID_FK
+        --    )
+        --    BEGIN
+        --        ;THROW 50001, N'ملف المستفيد ليس في ادارتك حاليا', 1;
+        --    END
 
 
-            INSERT INTO  Housing.BuildingAction
-            (
-                  buildingActionTypeID_FK
-                , residentInfoID_FK
-                , generalNo_FK
-                , buildingActionDecisionNo
-                , buildingActionDecisionDate
-                --, buildingActionExtraType1
-                --, buildingActionExtraType2
-                , buildingActionActive
-                , buildingActionNote
-                , IdaraId_FK
-                , entryData
-                , hostName
-            )
-            VALUES
-            (
-                  7
-                , @residentInfoID_FK
-                , @GeneralNo
-                , @buildingActionDecisionNo
-                , @buildingActionDecisionDate
-                --, @WaitingClassID
-                --, @WaitingOrderTypeID
-                , 1
-                , @Notes
-                , @IdaraID_INT
-                , @entryData
-                , @hostName
-            );
+        --    INSERT INTO  Housing.BuildingAction
+        --    (
+        --          buildingActionTypeID_FK
+        --        , residentInfoID_FK
+        --        , generalNo_FK
+        --        , buildingActionDecisionNo
+        --        , buildingActionDecisionDate
+        --        --, buildingActionExtraType1
+        --        --, buildingActionExtraType2
+        --        , buildingActionActive
+        --        , buildingActionNote
+        --        , IdaraId_FK
+        --        , entryData
+        --        , hostName
+        --    )
+        --    VALUES
+        --    (
+        --          7
+        --        , @residentInfoID_FK
+        --        , @GeneralNo
+        --        , @buildingActionDecisionNo
+        --        , @buildingActionDecisionDate
+        --        --, @WaitingClassID
+        --        --, @WaitingOrderTypeID
+        --        , 1
+        --        , @Notes
+        --        , @IdaraID_INT
+        --        , @entryData
+        --        , @hostName
+        --    );
 
-            IF @@ROWCOUNT = 0
-            BEGIN
-                ;THROW 50002, N'حصل خطأ في اضافة البيانات', 1; -- برمجي
-            END
-            SET @NewID = SCOPE_IDENTITY();
-            IF @NewID IS NULL OR @NewID <= 0
-            BEGIN
-                ;THROW 50002, N'حصل خطأ في اضافة البيانات - Identity', 1; -- برمجي
-            END
-            SET @Note = N'{'
-                + N'"buildingActionID": "'           + ISNULL(CONVERT(NVARCHAR(MAX), @NewID), '') + N'"'
-                + N',"buildingActionTypeID_FK": "7"'
-                + N',"residentInfoID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @residentInfoID_FK), '') + N'"'
-                + N',"generalNo_FK": "'      + ISNULL(CONVERT(NVARCHAR(MAX), @GeneralNo), '') + N'"'
-                + N',"buildingActionDecisionNo": "' + ISNULL(CONVERT(NVARCHAR(MAX), @buildingActionDecisionNo), '') + N'"'
-                + N',"buildingActionDecisionDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @buildingActionDecisionDate), '') + N'"'
-                --+ N',"buildingActionExtraType1": "' + ISNULL(CONVERT(NVARCHAR(MAX), @WaitingClassID), '') + N'"'
-                --+ N',"buildingActionExtraType2": "' + ISNULL(CONVERT(NVARCHAR(MAX), @WaitingOrderTypeID), '') + N'"'
-                + N',"buildingActionActive": "1"'
-                + N',"buildingActionNote": "' + ISNULL(CONVERT(NVARCHAR(MAX), @Notes), '') + N'"'
-                + N',"IdaraId_FK": "'               + ISNULL(CONVERT(NVARCHAR(MAX), @idaraID_FK), '') + N'"'
-                + N',"entryData": "'                + ISNULL(CONVERT(NVARCHAR(MAX), @entryData), '') + N'"'
-                + N',"hostName": "'                 + ISNULL(CONVERT(NVARCHAR(MAX), @hostName), '') + N'"'
-                + N'}';
+        --    IF @@ROWCOUNT = 0
+        --    BEGIN
+        --        ;THROW 50002, N'حصل خطأ في اضافة البيانات', 1; -- برمجي
+        --    END
+        --    SET @NewID = SCOPE_IDENTITY();
+        --    IF @NewID IS NULL OR @NewID <= 0
+        --    BEGIN
+        --        ;THROW 50002, N'حصل خطأ في اضافة البيانات - Identity', 1; -- برمجي
+        --    END
+        --    SET @Note = N'{'
+        --        + N'"buildingActionID": "'           + ISNULL(CONVERT(NVARCHAR(MAX), @NewID), '') + N'"'
+        --        + N',"buildingActionTypeID_FK": "7"'
+        --        + N',"residentInfoID_FK": "' + ISNULL(CONVERT(NVARCHAR(MAX), @residentInfoID_FK), '') + N'"'
+        --        + N',"generalNo_FK": "'      + ISNULL(CONVERT(NVARCHAR(MAX), @GeneralNo), '') + N'"'
+        --        + N',"buildingActionDecisionNo": "' + ISNULL(CONVERT(NVARCHAR(MAX), @buildingActionDecisionNo), '') + N'"'
+        --        + N',"buildingActionDecisionDate": "' + ISNULL(CONVERT(NVARCHAR(MAX), @buildingActionDecisionDate), '') + N'"'
+        --        --+ N',"buildingActionExtraType1": "' + ISNULL(CONVERT(NVARCHAR(MAX), @WaitingClassID), '') + N'"'
+        --        --+ N',"buildingActionExtraType2": "' + ISNULL(CONVERT(NVARCHAR(MAX), @WaitingOrderTypeID), '') + N'"'
+        --        + N',"buildingActionActive": "1"'
+        --        + N',"buildingActionNote": "' + ISNULL(CONVERT(NVARCHAR(MAX), @Notes), '') + N'"'
+        --        + N',"IdaraId_FK": "'               + ISNULL(CONVERT(NVARCHAR(MAX), @idaraID_FK), '') + N'"'
+        --        + N',"entryData": "'                + ISNULL(CONVERT(NVARCHAR(MAX), @entryData), '') + N'"'
+        --        + N',"hostName": "'                 + ISNULL(CONVERT(NVARCHAR(MAX), @hostName), '') + N'"'
+        --        + N'}';
 
-            INSERT INTO  dbo.AuditLog
-            (
-                  TableName
-                , ActionType
-                , RecordID
-                , PerformedBy
-                , Notes
-            )
-            VALUES
-            (
-                  N'[Housing].[BuildingAction]'
-                , N'INSERTOCCUBENTLETTER'
-                , ISNULL(@NewID, 0)
-                , @entryData
-                , @Note
-            );
+        --    INSERT INTO  dbo.AuditLog
+        --    (
+        --          TableName
+        --        , ActionType
+        --        , RecordID
+        --        , PerformedBy
+        --        , Notes
+        --    )
+        --    VALUES
+        --    (
+        --          N'[Housing].[BuildingAction]'
+        --        , N'INSERTOCCUBENTLETTER'
+        --        , ISNULL(@NewID, 0)
+        --        , @entryData
+        --        , @Note
+        --    );
 
-            SELECT 1 AS IsSuccessful, N'تم اضافة البيانات بنجاح' AS Message_;
-            RETURN;
-        END
+        --    SELECT 1 AS IsSuccessful, N'تم اضافة البيانات بنجاح' AS Message_;
+        --    RETURN;
+        --END
 
           ----------------------------------------------------------------
         -- UPDATEOCCUBENTLETTER
@@ -1127,7 +1248,11 @@ BEGIN
               if exists (SELECT 1
                 FROM  Housing.V_WaitingList w
                 WHERE w.residentInfoID = @residentInfoID_FK
-                  AND w.buildingActionRoot in (2)
+                  AND
+(
+    w.buildingActionRoot = 2
+    OR w.LastActionTypeID IN (57,58)
+)
                   AND w.IdaraId = @idaraID_FK)
 
                   BEGIN
@@ -1530,7 +1655,36 @@ BEGIN
                 and w.WaitingClassID in (1,2,3,4,11) and w.IdaraId = @idaraID_FK
             )
             BEGIN
-                ;THROW 50001, N'لايوجد سجلات انتظار بالنظام للمستفيد يمكن نقلها', 1;
+                ;THROW 50001, N'لايوجد سجلات انتظار بالنظام للمستفيد يمكن إلغاؤها في إدارتك', 1;
+            END
+
+
+             IF EXISTS
+            (
+                SELECT 1
+                FROM Housing.V_WaitingList w
+                WHERE w.residentInfoID = @residentInfoID_FK
+                  AND w.IdaraId = @idaraID_FK
+                  AND
+(
+    w.buildingActionRoot = 2
+    OR w.LastActionTypeID IN (57,58)
+)
+            )
+            OR EXISTS
+            (
+                SELECT 1
+                FROM Housing.V_WaitingListByLetter w
+                WHERE w.residentInfoID = @residentInfoID_FK
+                  AND w.IdaraId = @idaraID_FK
+                  AND
+(
+    w.buildingActionRoot = 2
+    OR w.LastActionTypeID IN (57,58)
+)
+            )
+            BEGIN
+                ;THROW 50001, N'لايمكن إلغاء سجلات الانتظار لوجود سجل أو خطاب تسكين مرتبط بسكن أو بإجراءات تسكين أو إخلاء', 1;
             END
 
 
@@ -1539,6 +1693,7 @@ BEGIN
                 SELECT 1
                 FROM  Housing.V_WaitingList w
                 WHERE w.residentInfoID = @residentInfoID_FK
+                  AND w.IdaraId = @idaraID_FK
                   AND w.LastActionTypeID in(2,24,27,32,33,38,39,40,41,43,45,46,47,48,49,50,51,52)
             )
             BEGIN
@@ -1551,6 +1706,7 @@ BEGIN
                 SELECT 1
                 FROM  Housing.V_WaitingListByLetter w
                 WHERE w.residentInfoID = @residentInfoID_FK
+                  AND w.IdaraId = @idaraID_FK
                   AND w.LastActionTypeID in(2,24,27,32,33,38,39,40,41,43,45,46,47,48,49,50,51,52)
             )
             BEGIN
@@ -1633,6 +1789,7 @@ BEGIN
 
             FROM Housing.V_WaitingList w
             where w.residentInfoID = @residentInfoID_FK
+              and w.IdaraId = @idaraID_FK
 
             IF @@ROWCOUNT = 0
             BEGIN
@@ -1645,8 +1802,14 @@ BEGIN
                 ;THROW 50002, N'حصل خطأ في حذف سجلات الانتظار للمستفيد - Identity', 1; -- برمجي
             END
 
-
-
+            IF EXISTS
+            (
+                SELECT 1
+                FROM Housing.V_WaitingListByLetter w
+                WHERE w.residentInfoID = @residentInfoID_FK
+                  AND w.IdaraId = @idaraID_FK
+            )
+            BEGIN
             INSERT INTO  Housing.BuildingAction
             (
                   buildingActionTypeID_FK
@@ -1681,13 +1844,15 @@ BEGIN
 
             FROM Housing.V_WaitingListByLetter w
             where w.residentInfoID = @residentInfoID_FK
+              and w.IdaraId = @idaraID_FK
 
             IF @@ROWCOUNT = 0
             BEGIN
                 ;THROW 50002, N'حصل خطأ في حذف خطابات التسكين للمستفيد', 1; -- برمجي
             END
+            END
 
-            
+
 
 
 
@@ -1750,3 +1915,6 @@ BEGIN
         ;THROW;
     END CATCH
 END
+
+GO
+

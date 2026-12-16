@@ -545,12 +545,7 @@ BEGIN
                     , @UsersID                        = @parameter_01
 
 
-          SELECT    v.userID,
-                    v.menuName_E,
-                    v.menuName_A,
-                    v.permissionTypeName_E,
-                    v.permissionTypeName_A 
-          FROM [dbo].[ft_UserAllPermissionsForAi](@entrydata) v
+          
            
         END
 
@@ -728,8 +723,8 @@ BEGIN
        t.[distributorPermissionTypeID]
       ,t.[permissionTypeID_FK]
       ,t.[DistributorID_FK]
-      ,t.[distributorPermissionTypeStartDate]
-      ,t.[distributorPermissionTypeEndDate]
+      ,CONVERT(nvarchar(10),t.[distributorPermissionTypeStartDate],23) distributorPermissionTypeStartDate
+      ,CONVERT(nvarchar(10),t.[distributorPermissionTypeEndDate],23) distributorPermissionTypeEndDate
       ,t.[distributorPermissionTypeActive]
       ,t.[permissionAuthLvl]
       ,d.distributorName_A
@@ -745,7 +740,8 @@ BEGIN
   inner join dbo.Menu m on m.menuID = md.menuID_FK and m.menuActive = 1
   inner join dbo.PermissionType pt on pt.permissionTypeID = t.permissionTypeID_FK
   inner join dbo.permissionAuthLvl pa on pa.permissionAuthLvlID = t.permissionAuthLvl and pa.permissionAuthLvlActive = 1
-  where t.distributorPermissionTypeActive = 1
+  --where t.distributorPermissionTypeActive = 1
+  order by t.distributorPermissionTypeID desc
            
         
 
@@ -818,27 +814,7 @@ BEGIN
 END
 
 
--------------------------------------------------------------------
---                     PAGE: RealChartsDemo
--------------------------------------------------------------------
-        
-        ELSE IF @pageName_ = 'RealChartsDemo'
-        BEGIN
 
-
-
-            -- Pie3D Data (Table 1) من جدول الديمو
-            SELECT
-                SegmentKey     AS [Key],
-                SegmentLabel_A AS [Label],
-                SegmentValue   AS [Value],
-                SegmentHref    AS [Href],
-                SegmentHint    AS [Hint]
-            FROM Demo.Demo_Pie3D_UnitDistribution
-            WHERE IsActive = 1
-              AND (@idaraID IS NULL OR IdaraId_FK IS NULL OR IdaraId_FK = @idaraID)
-            ORDER BY SortOrder;
-        END
 
 
 
@@ -852,7 +828,19 @@ END
     --
 
     --
+     -------------------------------------------------------------------
+    --                     PAGE: ManagerList
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'ManagerList'
+        BEGIN
 
+                EXEC [dbo].[ManagerListDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName
+          
+        END
     --
 
 
@@ -945,6 +933,25 @@ ELSE IF @pageName_ = 'buildingUtilityType'
 
         END
 
+         -------------------------------------------------------------------
+    --                     PAGE: BuildingSpaces
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'BuildingSpaces'
+        BEGIN
+
+
+             EXEC [Housing].[BuildingSpacesDL]
+                                           
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName
+                    , @buildingUtilityTypeID_FK       = @parameter_01
+                    , @BuildingDetailsID_FK       = @parameter_02
+
+
+        END
+
 
 
          -------------------------------------------------------------------
@@ -993,6 +1000,30 @@ ELSE IF @pageName_ = 'buildingUtilityType'
 
         END
 
+		    -------------------------------------------------------------------
+    --                     PAGE: HousingSwapRequest
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapRequest'
+        BEGIN
+            EXEC [Housing].[HousingSwapRequestDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName;
+        END
+
+
+    -------------------------------------------------------------------
+    --                     PAGE: HousingSwapApproval
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapApproval'
+        BEGIN
+            EXEC [Housing].[HousingSwapApprovalDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName;
+        END
 
          -------------------------------------------------------------------
     --                     PAGE: WaitingListMoveList
@@ -1129,7 +1160,19 @@ ELSE IF @pageName_ = 'buildingUtilityType'
         END
 
 
+    -------------------------------------------------------------------
+    --                     PAGE: HousingHistoricalResident
+    -------------------------------------------------------------------
 
+        ELSE IF @pageName_ = N'HousingHistoricalResident'
+        BEGIN
+            EXEC [Housing].[HousingHistoricalResidentDL]
+                  @pageName_          = @pageName_
+                , @idaraID            = @idaraID
+                , @entrydata          = @entrydata
+                , @hostname           = @hostname
+                , @WaitingClassID_nvar = @parameter_01;
+        END
 
 
     -------------------------------------------------------------------
@@ -1177,7 +1220,17 @@ ELSE IF @pageName_ = 'buildingUtilityType'
         END
 
 
-
+            -------------------------------------------------------------------
+    --                     PAGE: HousingExtendFollowUp
+    -------------------------------------------------------------------
+    ELSE IF @pageName_ = 'HousingExtendFollowUp'
+    BEGIN
+        EXEC [Housing].[HousingExtendFollowUpDL]
+              @pageName_ = @pageName_
+            , @idaraID = @idaraID
+            , @entrydata = @entrydata
+            , @hostname = @hostname;
+    END
 
 
     -------------------------------------------------------------------
@@ -1214,6 +1267,7 @@ ELSE IF @pageName_ = 'buildingUtilityType'
                     , @entryData                      = @entrydata
                     , @hostName                       = @hostName
                     , @residentInfoID                 = @parameter_01
+                    , @buildingDetailsID              = @parameter_02
 
 
         END
@@ -1335,6 +1389,28 @@ ELSE IF @pageName_ = 'buildingUtilityType'
 
         END
 
+
+         -------------------------------------------------------------------
+    --                     PAGE: RentExemption
+    -------------------------------------------------------------------
+        ELSE IF @pageName_ = 'OtherWaitingListManagment'
+        BEGIN
+
+
+            -- One Resident Data
+
+          EXEC [Housing].[OtherWaitingListManagmentDL]
+                      @pageName_                      = @pageName_
+                    , @idaraID                        = @idaraID
+                    , @entryData                      = @entrydata
+                    , @hostName                       = @hostName
+                    
+
+           
+
+
+        END
+
     -------------------------------------------------------------------
     --                     PAGE: MeterServiceTypeFixedAmount
     -------------------------------------------------------------------
@@ -1378,6 +1454,52 @@ ELSE IF @pageName_ = 'buildingUtilityType'
            
 
 
+        END
+
+
+
+
+   
+
+         -------------------------------------------------------------------
+    --                     PAGE: MonthlyBillingMonitor
+    -------------------------------------------------------------------
+
+         ELSE IF @pageName_ = N'MonthlyBillingMonitor'
+        BEGIN
+            DECLARE @MonitorYear INT = TRY_CONVERT(INT, @parameter_01);
+            DECLARE @MonitorMonth INT = TRY_CONVERT(INT, @parameter_02);
+            DECLARE @MonitorIdaraID BIGINT = CASE
+                WHEN @isAdmin = 1 THEN TRY_CONVERT(BIGINT, @parameter_03)
+                ELSE @idaraID
+            END;
+
+
+            EXEC Housing.MonthlyBillingMonitorDL
+                  @Year = @MonitorYear
+                , @Month = @MonitorMonth
+                , @IdaraID = @MonitorIdaraID;
+        END
+
+
+
+         -------------------------------------------------------------------
+    --                     PAGE: DeductListReport
+    -------------------------------------------------------------------
+
+        ELSE IF @pageName_ = N'DeductListReport'
+        BEGIN
+           
+            DECLARE @DeductReportID BIGINT=TRY_CONVERT(BIGINT,@parameter_03);
+
+            EXEC Housing.DeductListReportDL
+                  @pageName_                      = @pageName_
+                , @idaraID                        = @idaraID
+                , @entryData                      = @entrydata
+                , @hostName                       = @hostName
+                , @Year                           = @parameter_01
+                , @Month                          = @parameter_02
+                , @ReportID                       = @DeductReportID;
         END
 
 
@@ -1526,6 +1648,57 @@ ELSE IF @pageName_ = 'SupportTeamManagement'
         END
 
 
+                ---------------------------------------------------------------------
+                --الطلبات
+                ---------------------------------------------------------------------
+                
+                    -- ============================================================
+                    --                       TICKETS MODULE
+                    -- ============================================================
+                
+                     -------------------------------------------------------------------
+                --                     PAGE: TicketAdmin
+                -------------------------------------------------------------------
+                    ELSE IF @pageName_ = 'TicketAdmin'
+                    BEGIN
+                        
+                        -- Handover Print Get Data
+                        EXEC [Tickets].[TicketAdminDL]
+                       @pageName_  = @pageName_
+                        , @idaraID   = @idaraID
+                        , @entryData  = @entrydata
+                        , @hostName   = @hostname
+                        , @filterServiceID  = @parameter_01
+                        , @filterTicketClassID = @parameter_02
+                    END
+                     -------------------------------------------------------------------
+                --                     PAGE: TicketList
+                -------------------------------------------------------------------
+                    ELSE IF @pageName_ = 'TicketList'
+                    BEGIN
+                
+                        EXEC [Tickets].[TicketListDL]
+                              @pageName_        = @pageName_
+                            , @idaraID          = @idaraID
+                            , @entryData        = @entrydata
+                            , @hostName         = @hostname
+                            , @filterStatusID   = @parameter_03
+                            , @filterServiceID  = @parameter_04
+                            , @filterDSDID      = @parameter_06
+                    END
+                     -------------------------------------------------------------------
+                --                     PAGE: TicketDrawer
+                -------------------------------------------------------------------
+                    ELSE IF @pageName_ = 'TicketDrawer'
+                    BEGIN
+                
+                        EXEC [Tickets].[TicketDrawerDL]
+                              @pageName_   = @pageName_
+                            , @idaraID     = @idaraID
+                            , @entryData   = @entrydata
+                            , @hostName    = @hostname
+                            , @ticketID    = @parameter_01
+                    END
 
 
 
@@ -2268,11 +2441,157 @@ END
 
 
 
+-------------------------------------------------------------------
+--             PAGE: الشاشه التفاعليه
+-------------------------------------------------------------------
+-------------------------------------------------------------------
+--             PAGE: HousingCommandCenterDashboard
+-------------------------------------------------------------------
+ELSE IF @pageName_ = 'HousingCommandCenterDashboard'
+BEGIN
+
+    DECLARE @CommandCenterTargetIdaraID BIGINT =
+        TRY_CONVERT
+        (
+            BIGINT,
+            NULLIF
+            (
+                LTRIM(RTRIM(@parameter_01)),
+                N''
+            )
+        );
+
+    DECLARE @CommandCenterSection NVARCHAR(20) =
+        NULLIF
+        (
+            LOWER(LTRIM(RTRIM(@parameter_02))),
+            N''
+        );
+
+    DECLARE @CommandCenterStatus NVARCHAR(30) =
+        NULLIF
+        (
+            UPPER(LTRIM(RTRIM(@parameter_03))),
+            N''
+        );
+
+    DECLARE @CommandCenterSearchText NVARCHAR(4000) =
+        NULLIF
+        (
+            LTRIM(RTRIM(@parameter_04)),
+            N''
+        );
+
+    DECLARE @CommandCenterBillChargeTypeID INT =
+        TRY_CONVERT
+        (
+            INT,
+            NULLIF
+            (
+                LTRIM(RTRIM(@parameter_05)),
+                N''
+            )
+        );
+
+    DECLARE @CommandCenterSortKey NVARCHAR(30) =
+        NULLIF
+        (
+            UPPER(LTRIM(RTRIM(@parameter_06))),
+            N''
+        );
+
+    DECLARE @CommandCenterPageNumber INT =
+        TRY_CONVERT
+        (
+            INT,
+            NULLIF
+            (
+                LTRIM(RTRIM(@parameter_07)),
+                N''
+            )
+        );
+
+    DECLARE @CommandCenterPageSize INT =
+        TRY_CONVERT
+        (
+            INT,
+            NULLIF
+            (
+                LTRIM(RTRIM(@parameter_08)),
+                N''
+            )
+        );
+
+    DECLARE @CommandCenterResidentInfoID BIGINT =
+        TRY_CONVERT
+        (
+            BIGINT,
+            NULLIF
+            (
+                LTRIM(RTRIM(@parameter_09)),
+                N''
+            )
+        );
+
+    ---------------------------------------------------------------
+    -- HEADER PERMISSION CHECK
+    -- Skip dashboard data loading when checking header permission.
+    -- The permission result is already returned by Masters_DataLoad.
+    ---------------------------------------------------------------
+
+            IF ISNULL(@parameter_20, N'') = N'DASHBOARD_SCOPE_ONLY'
+        BEGIN
+            SELECT
+                  i.idaraID
+                , v.IdaraID AS TrustedIdaraID
+                , CAST(
+                    CASE WHEN v.ShowFullDashboard = 1
+                         THEN 1 ELSE 0 END
+                    AS BIT
+                  ) AS ShowFullDashboard
+            FROM dbo.V_GetFullSystemUsersDetails v
+            INNER JOIN dbo.Idara i
+                ON i.idaraShowInCommandCenter = 1
+               AND (
+                    v.ShowFullDashboard = 1
+                    OR i.idaraID = v.IdaraID
+               )
+            WHERE v.usersID = @entrydata
+              AND v.userActive = 1
+              AND v.IdaraID = @idaraID
+            ORDER BY i.idaraID;
+        END
+        ELSE IF ISNULL(@parameter_20, N'')
+            <> N'HEADER_PERMISSION_ONLY'
+        BEGIN
+
+        EXEC [Housing].[HousingCommandCenterDashboardDL]
+              @pageName_        = @pageName_
+            , @idaraID          = @idaraID
+            , @entryData        = @entrydata
+            , @hostName         = @hostName
+
+            , @targetIdaraID    = @CommandCenterTargetIdaraID
+            , @section          = @CommandCenterSection
+            , @status           = @CommandCenterStatus
+
+            , @searchText       = @CommandCenterSearchText
+            , @billChargeTypeID = @CommandCenterBillChargeTypeID
+            , @sortKey          = @CommandCenterSortKey
+            , @pageNumber       = @CommandCenterPageNumber
+            , @pageSize         = @CommandCenterPageSize
+            , @residentInfoID   = @CommandCenterResidentInfoID;
+
+    END;
+
+END
+
 
     -------------------------------------------------------------------
     --                     PAGE NOT FOUND
     --            DO NOT TOUCH DOWN THIS LINE PLEASE
     -------------------------------------------------------------------
+       
         ELSE
         BEGIN
             SELECT 0 AS IsSuccessful, N'الصفحة المرسلة مقيدة. PageName' AS Message_;
@@ -2321,3 +2640,9 @@ END
               N'حصل خطأ غير معروف رمز الخطأ : ' + CAST(@IdentityCatchError AS NVARCHAR(200)) AS Message_;
     END CATCH
 END
+
+GO
+GRANT EXECUTE
+    ON OBJECT::[dbo].[Masters_DataLoad] TO [IIS APPPOOL\SmartFoundation]
+    AS [dbo];
+

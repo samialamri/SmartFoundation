@@ -1,4 +1,4 @@
-﻿
+
 CREATE   FUNCTION [Housing].[CalculteElectrictyBills_ByLastActiveRead_PeriodSource]
 (
     @MeterID BIGINT
@@ -212,7 +212,7 @@ Calc AS
         ReadDiff =
             CASE
                 WHEN x.CurrentRead < x.LastRead
-                    THEN (ISNULL(x.meterMaxRead,0) - x.LastRead) + x.CurrentRead
+                    THEN (ISNULL(x.meterMaxRead,0) + 1 - x.LastRead) + x.CurrentRead
                 ELSE (x.CurrentRead - x.LastRead)
             END
     FROM X x
@@ -382,3 +382,6 @@ SELECT
 FROM FinalPrice fp
 LEFT JOIN Housing.MeterServiceType mst
     ON mst.meterServiceTypeID = fp.meterServiceTypeID;
+
+GO
+

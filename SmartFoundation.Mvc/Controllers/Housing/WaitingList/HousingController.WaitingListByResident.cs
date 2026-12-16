@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Identity;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using SmartFoundation.UI.ViewModels.SmartForm;
 using SmartFoundation.UI.ViewModels.SmartPage;
@@ -14,7 +15,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 {
     public partial class HousingController : Controller
     {
-        public async Task<IActionResult> WaitingListByResident()
+        public async Task<IActionResult> WaitingListByResident(
+            [FromQuery(Name = "NID")] string? NationalID_ = null)
         {
             //  قراءة السيشن والكونتكست
             if (!InitPageContext(out var redirect))
@@ -25,7 +27,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 return RedirectToAction("Index", "Login", new { logout = 4 });
             }
 
-            string? NationalID_ = Request.Query["NID"].FirstOrDefault();
+
 
             ControllerName = nameof(Housing);
             PageName = string.IsNullOrWhiteSpace(PageName) ? "WaitingListByResident" : PageName;
@@ -669,9 +671,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     }
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ViewBag.BuildingTypeDataSetError = ex.Message;
+                ViewBag.BuildingTypeDataSetError = "حدث خطأ أثناء تحميل البيانات. يرجى المحاولة مرة أخرى.";
             }
 
             var currentUrl = Request.Path + Request.QueryString;
@@ -688,16 +690,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "p15", Label = "سبب حذف المستفيد", Type = "select", ColCss = "6", Required = true,Options=DeleteAllWaitingListOptions},
                  new FieldConfig { Name = "p30", Label = "رقم القرار", Type = "text", ColCss = "3", MaxLength = 50, TextMode = "number",Required=true},
                 new FieldConfig { Name = "p31", Label = "تاريخ القرار", Type = "date", ColCss = "3", MaxLength = 50, TextMode = "number",Required=true,Placeholder="YYYY-MM-DD"},
-                new FieldConfig { Name = "p13", Label = "ملاحظات", Type = "textarea", ColCss = "6", Required = true },
+                new FieldConfig { Name = "p40", Label = "ملاحظات", Type = "textarea", ColCss = "6", Required = true },
 
 
             };
 
             // hidden fields
-            DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") });
-            DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value });
-            DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() });
-            DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() });
             DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "ActionType", Type = "hidden", Value = "DELETERESIDENTALLWAITINGLIST" });
             DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName });
             DeleteResidentAllWaitingList.Insert(0, new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName });
@@ -729,10 +727,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             };
 
             // hidden fields
-            addFieldsWaitingList.Insert(0, new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") });
-            addFieldsWaitingList.Insert(0, new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value });
-            addFieldsWaitingList.Insert(0, new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() });
-            addFieldsWaitingList.Insert(0, new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() });
             addFieldsWaitingList.Insert(0, new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTWAITINGLIST" });
             addFieldsWaitingList.Insert(0, new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName });
             addFieldsWaitingList.Insert(0, new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName });
@@ -762,10 +756,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             };
 
             // hidden fields
-            addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") });
-            addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value });
-            addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() });
-            addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() });
             addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "ActionType", Type = "hidden", Value = "MOVEWAITINGLIST" });
             addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName });
             addFieldsMoveWaitingList.Insert(0, new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName });
@@ -776,31 +766,28 @@ namespace SmartFoundation.Mvc.Controllers.Housing
 
 
             // ADD fields
-            var addFieldsOccubentLetter = new List<FieldConfig>
-            {
-                new FieldConfig { Name = rowIdField_dt2, Type = "hidden" },
-                new FieldConfig { Name = "p01", Label = "الرقم المرجعي", Type = "hidden", ColCss = "6", Required =          true,Value=residentInfoID_ },
-                new FieldConfig { Name = "p02", Label = "رقم الهوية", Type = "hidden", ColCss = "6",Placeholder="1xxxxxxxxx",   Value=     NationalID_ },
-                new FieldConfig { Name = "p03", Label = "الرقم العام", Type = "hidden", ColCss = "6", Required =        true,Value=generalNo_FK_ },
+            //var addFieldsOccubentLetter = new List<FieldConfig>
+            //{
+            //    new FieldConfig { Name = rowIdField_dt2, Type = "hidden" },
+            //    new FieldConfig { Name = "p01", Label = "الرقم المرجعي", Type = "hidden", ColCss = "6", Required =          true,Value=residentInfoID_ },
+            //    new FieldConfig { Name = "p02", Label = "رقم الهوية", Type = "hidden", ColCss = "6",Placeholder="1xxxxxxxxx",   Value=     NationalID_ },
+            //    new FieldConfig { Name = "p03", Label = "الرقم العام", Type = "hidden", ColCss = "6", Required =        true,Value=generalNo_FK_ },
 
-                new FieldConfig { Name = "p04", Label = "رقم القرار", Type = "text", ColCss = "3", MaxLength = 50, TextMode =       "number",Required=true},
-                new FieldConfig { Name = "p05", Label = "تاريخ القرار", Type = "date", ColCss = "3", MaxLength = 50, TextMode =         "number",Required=true,Placeholder="YYYY-MM-DD"},
+            //    new FieldConfig { Name = "p04", Label = "رقم القرار", Type = "text", ColCss = "3", MaxLength = 50, TextMode =       "number",Required=true},
+            //    new FieldConfig { Name = "p05", Label = "تاريخ القرار", Type = "date", ColCss = "3", MaxLength = 50, TextMode =         "number",Required=true,Placeholder="YYYY-MM-DD"},
 
  
-                new FieldConfig { Name = "p08", Label = "ملاحظات", Type = "textarea", ColCss = "6", Required = false },
+            //    new FieldConfig { Name = "p08", Label = "ملاحظات", Type = "textarea", ColCss = "6", Required = false },
 
-            };
+            //};
 
-            // hidden fields
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "hostname", Type = "hidden", Value = Request.Host.Value });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "entrydata", Type = "hidden", Value = usersId.ToString() });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "idaraID", Type = "hidden", Value = IdaraId.ToString() });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTOCCUBENTLETTER" });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName });
-            addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl });
+            //// hidden fields
+
+            //addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTOCCUBENTLETTER" });
+            //addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName });
+            //addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName });
+            //addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName });
+            //addFieldsOccubentLetter.Insert(0, new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl });
 
             // UPDATE fields
             var updateFieldsWaitingList = new List<FieldConfig>
@@ -810,10 +797,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "UPDATEWAITINGLIST" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField_dt2,            Type = "hidden" },
 
 
@@ -844,10 +827,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "UPDATEOCCUBENTLETTER" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
+                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().GetAndStoreTokens(HttpContext).RequestToken ?? "") },
                 new FieldConfig { Name = rowIdField_dt3,            Type = "hidden" },
 
 
@@ -880,10 +860,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DELETEWAITINGLIST" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField_dt2, Type = "hidden" },
                 new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
                 new FieldConfig { Name = "p20", Label = "residentInfoID_", Type = "hidden", ColCss = "3",Readonly =true,Value=residentInfoID_},
@@ -915,10 +891,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DELETEOCCUBENTLETTER" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
+                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (HttpContext.RequestServices.GetRequiredService<Microsoft.AspNetCore.Antiforgery.IAntiforgery>().GetAndStoreTokens(HttpContext).RequestToken ?? "") },
                 new FieldConfig { Name = rowIdField_dt3, Type = "hidden" },
                 new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
                  new FieldConfig { Name = "p10", Label = "الاسم", Type = "text", ColCss = "6",Readonly =true},
@@ -942,10 +915,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",          Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",         Type = "hidden", Value = "DELETEMOVEWAITINGLIST" },
-                new FieldConfig { Name = "idaraID",            Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",          Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",           Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField_dt4, Type = "hidden" },
                 new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "residentInfoID" },
                 new FieldConfig { Name = "p04", Label = "الاسم", Type = "text", ColCss = "4",Readonly =true},
@@ -973,10 +942,6 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 new FieldConfig { Name = "redirectUrl",  Type = "hidden", Value = currentUrl},
                 new FieldConfig { Name = "pageName_",           Type = "hidden", Value = PageName },
                 new FieldConfig { Name = "ActionType",          Type = "hidden", Value = "UPDATEWAITINGLIST" },
-                new FieldConfig { Name = "idaraID",             Type = "hidden", Value = IdaraId.ToString() },
-                new FieldConfig { Name = "entrydata",           Type = "hidden", Value = usersId.ToString() },
-                new FieldConfig { Name = "hostname",            Type = "hidden", Value = Request.Host.Value },
-                new FieldConfig { Name = "__RequestVerificationToken", Type = "hidden", Value = (Request.Headers["RequestVerificationToken"].FirstOrDefault() ?? "") },
                 new FieldConfig { Name = rowIdField_dt2,            Type = "hidden" },
 
 
@@ -1365,147 +1330,147 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 }
             };
 
-            var dsModel2 = new SmartTableDsModel
-            {
-                PageTitle = "خطابات التسكين",
-                Columns = dynamicColumns_dt3,
-                Rows = rowsList_dt3,
-                RowIdField = rowIdField_dt3,
-                PageSize = 10,
-                PageSizes = new List<int> { 10, 25, 50, 200, },
-                QuickSearchFields = dynamicColumns_dt3.Select(c => c.Field).Take(4).ToList(),
-                Searchable = false,
-                AllowExport = false,
-                ShowRowBorders = false,
-                EnablePagination = false, // جديد
-                ShowPageSizeSelector = false, // جديد
-                PanelTitle = "خطابات التسكين",
-                //TabelLabel = "خطابات التسكين",
-                //TabelLabelIcon = "fa-solid fa-list",
-                ShowToolbar = residentInfoIdaraID == IdaraId,
-                EnableCellCopy = false,
-                //RenderAsToggle = true,
-                //ToggleLabel = "عرض خطابات التسكين بإدارتك",
-                //ToggleIcon = "fa-solid fa-file-signature",
-                //ToggleDefaultOpen = residentInfoIdaraID == IdaraId,
-                //ShowToggleCount = true,
-                RenderMode = SmartTableRenderMode.Tab,
-                RenderAsToggle = false,
-                RenderAsSection = false,
-                RenderAsTab = true,
-                TabGroupKey = "waiting-list-by-resident",
-                TabKey = "occupant-letters",
-                TabLabel = "خطابات التسكين",
-                TabIcon = "fa-solid fa-file-signature",
-                TabDefaultActive = false,
-                ShowTabCount = false,
-                TabOrder = 4,
+            //var dsModel2 = new SmartTableDsModel
+            //{
+            //    PageTitle = "خطابات التسكين",
+            //    Columns = dynamicColumns_dt3,
+            //    Rows = rowsList_dt3,
+            //    RowIdField = rowIdField_dt3,
+            //    PageSize = 10,
+            //    PageSizes = new List<int> { 10, 25, 50, 200, },
+            //    QuickSearchFields = dynamicColumns_dt3.Select(c => c.Field).Take(4).ToList(),
+            //    Searchable = false,
+            //    AllowExport = false,
+            //    ShowRowBorders = false,
+            //    EnablePagination = false, // جديد
+            //    ShowPageSizeSelector = false, // جديد
+            //    PanelTitle = "خطابات التسكين",
+            //    //TabelLabel = "خطابات التسكين",
+            //    //TabelLabelIcon = "fa-solid fa-list",
+            //    ShowToolbar = residentInfoIdaraID == IdaraId,
+            //    EnableCellCopy = false,
+            //    //RenderAsToggle = true,
+            //    //ToggleLabel = "عرض خطابات التسكين بإدارتك",
+            //    //ToggleIcon = "fa-solid fa-file-signature",
+            //    //ToggleDefaultOpen = residentInfoIdaraID == IdaraId,
+            //    //ShowToggleCount = true,
+            //    RenderMode = SmartTableRenderMode.Tab,
+            //    RenderAsToggle = false,
+            //    RenderAsSection = false,
+            //    RenderAsTab = true,
+            //    TabGroupKey = "waiting-list-by-resident",
+            //    TabKey = "occupant-letters",
+            //    TabLabel = "خطابات التسكين",
+            //    TabIcon = "fa-solid fa-file-signature",
+            //    TabDefaultActive = false,
+            //    ShowTabCount = false,
+            //    TabOrder = 4,
 
 
-                Toolbar = new TableToolbarConfig
-                {
-                    ShowRefresh = false,
-                    ShowColumns = true,
-                    ShowExportCsv = false,
-                    ShowExportExcel = false,
-                    ShowAdd2 = canInsertOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
-                    ShowEdit2 = canUpdateOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
-                    ShowDelete2 = canDeleteOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
-                    ShowBulkDelete = false,
+            //    Toolbar = new TableToolbarConfig
+            //    {
+            //        ShowRefresh = false,
+            //        ShowColumns = true,
+            //        ShowExportCsv = false,
+            //        ShowExportExcel = false,
+            //        ShowAdd2 = canInsertOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
+            //        ShowEdit2 = canUpdateOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
+            //        ShowDelete2 = canDeleteOCCUBENTLETTER && residentInfoIdaraID == IdaraId,
+            //        ShowBulkDelete = false,
 
 
 
 
 
-                    Add2 = new TableAction
-                    {
-                        Label = "إضافة خطاب تسكين",
-                        Icon = "fa fa-plus",
-                        Color = "success",
-                        //Placement = TableActionPlacement.ActionsMenu,
-                        OpenModal = true,
-                        ModalTitle = "إدخال بيانات خطاب تسكين جديد",
-                        ModalMessage = "ملاحظة: جميع التعديلات مرصودة",
-                        ModalMessageIcon = "fa-solid fa-circle-info",
-                        ModalMessageClass = "bg-sky-100 text-sky-700",
+            //        Add2 = new TableAction
+            //        {
+            //            Label = "إضافة خطاب تسكين",
+            //            Icon = "fa fa-plus",
+            //            Color = "success",
+            //            //Placement = TableActionPlacement.ActionsMenu,
+            //            OpenModal = true,
+            //            ModalTitle = "إدخال بيانات خطاب تسكين جديد",
+            //            ModalMessage = "ملاحظة: جميع التعديلات مرصودة",
+            //            ModalMessageIcon = "fa-solid fa-circle-info",
+            //            ModalMessageClass = "bg-sky-100 text-sky-700",
 
-                        OpenForm = new FormConfig
-                        {
-                            FormId = "BuildingTypeInsertForm",
-                            Title = "بيانات خطاب تسكين جديد",
-                            Method = "post",
-                            ActionUrl = "/crud/insert",
-                            Fields = addFieldsOccubentLetter,
-                            Buttons =
-                            {
-                                new() { Text = "حفظ", Type = "submit", Color = "success" },
-                                new() { Text = "إلغاء", Type = "button", Color = "secondary",
-                                        OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
-                            }
-                        }
-                    },
-
-
-                    Edit2 = new TableAction
-                    {
-                        Label = "تعديل خطاب تسكين",
-                        Icon = "fa fa-pen-to-square",
-                        Color = "info",
-                        //Placement = TableActionPlacement.ActionsMenu, 
-                        IsEdit = true,
-                        OpenModal = true,
-                        ModalTitle = "تعديل خطاب تسكين",
-                        ModalMessage = "ملاحظة: جميع التعديلات مرصودة",
-                        ModalMessageIcon = "fa-solid fa-circle-info",
-                        ModalMessageClass = "bg-sky-100 text-sky-700",
-                        OpenForm = new FormConfig
-                        {
-                            FormId = "BuildingTypeEditForm",
-                            Title = "تعديل خطاب تسكين",
-                            Method = "post",
-                            ActionUrl = "/crud/update",
-                            SubmitText = "حفظ التعديلات",
-                            CancelText = "إلغاء",
-                            Fields = updateFieldsOccubentLetter
-                        },
-                        RequireSelection = true,
-                        MinSelection = 1,
-                        MaxSelection = 1
-                    },
+            //            OpenForm = new FormConfig
+            //            {
+            //                FormId = "BuildingTypeInsertForm",
+            //                Title = "بيانات خطاب تسكين جديد",
+            //                Method = "post",
+            //                ActionUrl = "/crud/insert",
+            //                Fields = addFieldsOccubentLetter,
+            //                Buttons =
+            //                {
+            //                    new() { Text = "حفظ", Type = "submit", Color = "success" },
+            //                    new() { Text = "إلغاء", Type = "button", Color = "secondary",
+            //                            OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
+            //                }
+            //            }
+            //        },
 
 
-                    Delete2 = new TableAction
-                    {
-                        Label = "الغاء خطاب تسكين",
-                        Icon = "fa fa-trash",
-                        Color = "danger",
-                        //Placement = TableActionPlacement.ActionsMenu,
-                        IsEdit = true,
-                        OpenModal = true,
-                        ModalTitle = "تحذير",
-                        ModalMessage = "هل أنت متأكد من الغاء بيانات خطاب تسكين؟",
-                        ModalMessageIcon = "fa fa-exclamation-triangle text-red-600",
-                        ModalMessageClass = "bg-red-50 text-red-700",
-                        OpenForm = new FormConfig
-                        {
-                            FormId = "BuildingTypeDeleteForm",
-                            Title = "تأكيد الغاء خطاب تسكين",
-                            Method = "post",
-                            ActionUrl = "/crud/delete",
-                            Buttons = new List<FormButtonConfig>
-                            {
-                                new FormButtonConfig { Text = "حذف", Type = "submit", Color = "danger", },
-                                new FormButtonConfig { Text = "إلغاء", Type = "button", Color = "secondary", OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
-                            },
-                            Fields = deleteFieldsOccubentLetter
-                        },
-                        RequireSelection = true,
-                        MinSelection = 1,
-                        MaxSelection = 1
-                    },
-                }
+            //        Edit2 = new TableAction
+            //        {
+            //            Label = "تعديل خطاب تسكين",
+            //            Icon = "fa fa-pen-to-square",
+            //            Color = "info",
+            //            //Placement = TableActionPlacement.ActionsMenu, 
+            //            IsEdit = true,
+            //            OpenModal = true,
+            //            ModalTitle = "تعديل خطاب تسكين",
+            //            ModalMessage = "ملاحظة: جميع التعديلات مرصودة",
+            //            ModalMessageIcon = "fa-solid fa-circle-info",
+            //            ModalMessageClass = "bg-sky-100 text-sky-700",
+            //            OpenForm = new FormConfig
+            //            {
+            //                FormId = "BuildingTypeEditForm",
+            //                Title = "تعديل خطاب تسكين",
+            //                Method = "post",
+            //                ActionUrl = "/crud/update",
+            //                SubmitText = "حفظ التعديلات",
+            //                CancelText = "إلغاء",
+            //                Fields = updateFieldsOccubentLetter
+            //            },
+            //            RequireSelection = true,
+            //            MinSelection = 1,
+            //            MaxSelection = 1
+            //        },
 
-            };
+
+            //        Delete2 = new TableAction
+            //        {
+            //            Label = "الغاء خطاب تسكين",
+            //            Icon = "fa fa-trash",
+            //            Color = "danger",
+            //            //Placement = TableActionPlacement.ActionsMenu,
+            //            IsEdit = true,
+            //            OpenModal = true,
+            //            ModalTitle = "تحذير",
+            //            ModalMessage = "هل أنت متأكد من الغاء بيانات خطاب تسكين؟",
+            //            ModalMessageIcon = "fa fa-exclamation-triangle text-red-600",
+            //            ModalMessageClass = "bg-red-50 text-red-700",
+            //            OpenForm = new FormConfig
+            //            {
+            //                FormId = "BuildingTypeDeleteForm",
+            //                Title = "تأكيد الغاء خطاب تسكين",
+            //                Method = "post",
+            //                ActionUrl = "/crud/delete",
+            //                Buttons = new List<FormButtonConfig>
+            //                {
+            //                    new FormButtonConfig { Text = "حذف", Type = "submit", Color = "danger", },
+            //                    new FormButtonConfig { Text = "إلغاء", Type = "button", Color = "secondary", OnClickJs = "this.closest('.sf-modal').__x.$data.closeModal();" }
+            //                },
+            //                Fields = deleteFieldsOccubentLetter
+            //            },
+            //            RequireSelection = true,
+            //            MinSelection = 1,
+            //            MaxSelection = 1
+            //        },
+            //    }
+
+            //};
 
             var dsModel3 = new SmartTableDsModel
             {
@@ -1654,7 +1619,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 Form =form,
                 TableDS = dsModelHasRows ? dsModel : null,
                 TableDS2 = dsModelHasRows ? dsModel1 : null,
-                TableDS3 = dsModelHasRows ? dsModel2 : null,
+              //  TableDS3 = dsModelHasRows ? dsModel2 : null,
                 TableDS1 = dsModel3HasRows ? dsModel3 : null
 
             };
