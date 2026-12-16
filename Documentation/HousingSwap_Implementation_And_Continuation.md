@@ -666,3 +666,16 @@ RESERVEHOUSINGSWAP: يتحقق من المستخدم النشط والإدارة
 ## 49. اعتماد الدفعة الثالثة وتثبيت البصمات وإعداد DDL — 2026-12-16
 
 وافق المستخدم على النطاق المحدد في القسم 48 (ثلاثة SP وخمسة مواضع)، وأرسل بصمات DATACORE للثمانية: الخمسة المعتمدة سابقًا مطابقة، ANSI_NULLS=1 وQUOTED_IDENTIFIER=1 وSignatureCount=0 للجميع. استخرجت التعريفات الثلاثة من أرشيف DATACORE وطابقت بصمات UTF-16LE بعد إزالة CRLF التصدير: BuildingDetailsSP=DD7233D46A361FDFF338FD7AB616C740AE5B9E75F282DA62EF35F9DAA26807D5؛ HousingHistoricalResidentSP=77D7D2772931DF9BCB19B5C409B27D6D9583147BD2DDCC876DBD083DA247CA0B؛ ResidentsSP=05FAF62773254EF833FE62BCDF6AC90AA86651433D9DC2CB1B017171D004EEB3. أُنشئ HousingSwap_07_2C3_DryRun.sql فعليًا، باستخدام آلية v4 والمواضع الفريدة والبصمات المقيدة. HISTORICALRESIDENTSTART بعد قفلي المنزل والمستفيد؛ UPDATE/DELETEBUILDINGDETAILS يقفل المنزل بالإدارة الفعلية ويعيد تحقق الإدارة والنشاط؛ UPDATE/DELETERESIDENTS يقفل ResidentHousing العام ويمنع الطرف النشط. جميع الحراس READCOMMITTEDLOCK، دون تغيير جسم المنطق الأصلي. رأس Historical يتضمن تعليقًا ومسافات CREATE   PROCEDURE؛ المرشح يحذف المقدمة قبل CREATE ويغير الكلمة فقط، والمقارنة تسمح بتبديل ALTER/CREATE فقط. البصمات الأصلية والمرشحة محسوبة محليًا، غير مختبرة على SQL Server. المتوقع PASS/ROLLED_BACK، ProceduresRestored=3، GuardSites=5، OpenTransactions=0. لا COMMIT. اختبار التزامن والترتيب بين جميع المسارات لم يثبت بعد، ولا ادعاء بتغطية كل حالات تغيير الإدارة. التالي اختبارات التشغيل العشرة بعد DDL PASS. طلب المستخدم الانتقال مباشرة بعد كل نتيجة دون طلب اكمل، مع بقاء وجوب الموافقة الصريحة على التعديلات الجديدة والتطبيق الدائم. لا تعديل حي أو مستودع المنظمة أو تفعيل الحجز. 07.2C.3 IN PROGRESS.
+
+
+## 50. نجاح DDL للدفعة الثالثة — 2026-12-16
+
+أرسل المستخدم نتيجة HousingSwap_07_2C3_DryRun.sql: CandidateDefinitionMatch=PASS وHeaderMode=CREATE_HEADER للثلاثة، GuardDDL=PASS، PatchStatus=ROLLED_BACK، ProceduresRestored=3، GuardSites=5، OpenTransactions=0. البصمات ExpectedStoredSHA256 وActualStoredSHA256 متطابقة:
+
+| Module | Tested stored SHA256 |
+|---|---|
+| BuildingDetailsSP | 9A13805A3C9F7861F78DB837A784B222D93B95163836AFAD098C8FB10D766A86 |
+| HousingHistoricalResidentSP | 209138C4E6F2E809AFE3B108464BE0CB06E83EEC425C97803032592B465494F2 |
+| ResidentsSP | 9E2D61A1E45ADA8034E579712A24BD6A5B157C15F1E595ADCC1A28150428ECDD |
+
+البصمات الأصلية تطابق القسم 49. نجاح بنيوي فقط، لا تطبيق دائم للدفعة الثالثة. التالي إعداد عشر حالات تشغيلية للمواضع الخمسة (محجوز/غير محجوز)، باستدعاء SP الحقيقي في سياق مؤهل مع rollback إلزامي والتحقق من البصمات والآثار. لا احتساب غياب السياق نجاحًا. اختبارات الحراس السابقة 12/12 لا تعاد دون دليل جديد. لا تفعيل الحجز أو تعديل مستودع المنظمة أو SQL حي من المساعد. 07.2C.3 IN PROGRESS. مزامنة SQL project والتزامن لم يثبتا بعد.
