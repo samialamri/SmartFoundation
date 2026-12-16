@@ -1,4 +1,4 @@
--- =============================================
+﻿-- =============================================
 -- Author:		<Author,,Name>
 -- Create date: <Create Date,,>
 -- Description:	<Description,,>
@@ -56,6 +56,13 @@ BEGIN
         d.userTypeName_A,
         d.userTypeID_FK,
         d.userActive,
+		CAST(ISNULL(d.ShowFullDashboard, 0) AS INT)
+		    AS ShowFullDashboard,
+		CASE
+		    WHEN ISNULL(d.ShowFullDashboard, 0) = 1
+		        THEN N'جميع الإدارات'
+		    ELSE N'إدارة المستخدم فقط'
+		END AS DashboardScopeName,
         d.IdaraID,
         d.idaraLongName_A,
         currentDepartment.DepartmentName,
@@ -120,6 +127,13 @@ BEGIN
         d.userTypeName_A,
         d.userTypeID_FK,
         d.userActive,
+		CAST(ISNULL(d.ShowFullDashboard, 0) AS INT)
+		    AS ShowFullDashboard,
+		CASE
+		    WHEN ISNULL(d.ShowFullDashboard, 0) = 1
+		        THEN N'جميع الإدارات'
+		    ELSE N'إدارة المستخدم فقط'
+		END AS DashboardScopeName,
         d.IdaraID,
         d.idaraLongName_A,
         currentDepartment.DepartmentName,
@@ -185,6 +199,13 @@ BEGIN
         d.userTypeName_A,
         d.userTypeID_FK,
         d.userActive,
+		CAST(ISNULL(d.ShowFullDashboard, 0) AS INT)
+		    AS ShowFullDashboard,
+		CASE
+		    WHEN ISNULL(d.ShowFullDashboard, 0) = 1
+		        THEN N'جميع الإدارات'
+		    ELSE N'إدارة المستخدم فقط'
+		END AS DashboardScopeName,
         d.IdaraID,
         d.idaraLongName_A,
         currentDepartment.DepartmentName,

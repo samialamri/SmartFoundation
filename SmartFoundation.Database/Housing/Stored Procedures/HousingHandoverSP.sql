@@ -1,5 +1,4 @@
--- STEP 1 ONLY: change HousingHandoverSP. Does not change the View or action roots.
-CREATE PROCEDURE [Housing].[HousingHandoverSP]
+﻿CREATE PROCEDURE [Housing].[HousingHandoverSP]
     @Action NVARCHAR(200),
     @buildingDetailsID NVARCHAR(100) = NULL,
     @buildingDetailsNo NVARCHAR(100) = NULL,
@@ -48,7 +47,11 @@ EXEC @LockResult = sys.sp_getapplock
         IF @LockResult < 0
             THROW 50001,N'تجري معالجة أخرى للمنزل؛ حدّث الصفحة.',1;
 
-        SELECT @CurrentID=b.LastActionID,
+        /* HS_SWAP_HOME_GUARD_3_BEGIN */
+IF EXISTS (SELECT 1 FROM Housing.HousingSwapBuildingReservation r WITH (READCOMMITTEDLOCK) WHERE r.buildingDetailsID_FK = @Home AND r.IsReleased = 0)
+    THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+/* HS_SWAP_HOME_GUARD_3_END */
+SELECT @CurrentID=b.LastActionID,
                @CurrentType=b.LastActionTypeID,
                @CurrentNo=b.buildingDetailsNo
         FROM Housing.V_GetGeneralListForBuilding b

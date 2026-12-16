@@ -1,4 +1,4 @@
-CREATE   PROCEDURE [Housing].[DeductListReportSP] @Action NVARCHAR(50),@ReportID BIGINT=NULL,@Year INT=NULL,@Month INT=NULL,@BillingType NVARCHAR(20)=NULL,@ServiceID INT=NULL,@CalculationMethod NVARCHAR(30)=NULL,@ReportNo NVARCHAR(50)=NULL,@ExternalReferenceNo NVARCHAR(100)=NULL,@ExternalReferenceDate DATE=NULL,@Notes NVARCHAR(1000)=NULL,@IdaraID BIGINT,@EntryData NVARCHAR(20),@HostName NVARCHAR(200)
+﻿CREATE   PROCEDURE [Housing].[DeductListReportSP] @Action NVARCHAR(50),@ReportID BIGINT=NULL,@Year INT=NULL,@Month INT=NULL,@BillingType NVARCHAR(20)=NULL,@ServiceID INT=NULL,@CalculationMethod NVARCHAR(30)=NULL,@ReportNo NVARCHAR(50)=NULL,@ExternalReferenceNo NVARCHAR(100)=NULL,@ExternalReferenceDate DATE=NULL,@Notes NVARCHAR(1000)=NULL,@IdaraID BIGINT,@EntryData NVARCHAR(20),@HostName NVARCHAR(200)
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON;
@@ -9,6 +9,20 @@ BEGIN
  BEGIN
   IF @Year IS NULL OR @Month NOT BETWEEN 1 AND 12 OR @BillingType<>N'SERVICE' OR @ServiceID IS NULL THROW 50001,N'بيانات شهر ونوع الخدمة مطلوبة لإنشاء المسير.',1;
   SET @CalculationMethod=N'ALL_METHODS';
+
+  /* Current eligible residents snapshot */
+
+SELECT DISTINCT
+    o.residentInfoID
+INTO #EligibleDeductResidents
+FROM Housing.V_Occupant o
+INNER JOIN Housing.BuildingDetails bd
+    ON bd.buildingDetailsID = o.buildingDetailsID
+WHERE bd.IdaraId_FK = @IdaraID;
+
+CREATE UNIQUE CLUSTERED INDEX
+    IX_EligibleDeductResidents
+ON #EligibleDeductResidents(residentInfoID);
 
   /* وجود فاتورة قراءة فعلية يلزم إغلاق فترتها؛ فواتير الفراغات والثابت لا تتطلب إغلاق فترة قراءة. */
   IF EXISTS
@@ -40,18 +54,23 @@ BEGIN
         )
   ) THROW 50001,N'لا يمكن إنشاء المسير قبل إغلاق فترة قراءة العدادات المفوترة نهائياً.',1;
 
-  IF NOT EXISTS
-  (
-      SELECT 1
-      FROM Housing.Bills bill
-      WHERE bill.BillActive=1
-        AND bill.IdaraID_FK=@IdaraID
-        AND bill.meterServiceTypeID=@ServiceID
-        AND bill.PeriodYear=@Year
-        AND bill.PeriodMonth=@Month
-AND bill.BillTypeID_FK <> 3
-
-  ) THROW 50001,N'لا توجد فواتير مرصودة ومؤهلة لهذه الخدمة في الشهر المحدد.',1;
+IF NOT EXISTS
+(
+    SELECT 1
+    FROM Housing.Bills bill
+    WHERE bill.BillActive=1
+      AND bill.IdaraID_FK=@IdaraID
+      AND bill.meterServiceTypeID=@ServiceID
+      AND bill.PeriodYear=@Year
+      AND bill.PeriodMonth=@Month
+      AND bill.BillTypeID_FK <> 3
+      AND EXISTS
+      (
+          SELECT 1
+          FROM #EligibleDeductResidents er
+          WHERE er.residentInfoID = bill.residentInfoID_FK
+      )
+) THROW 50001,N'لا توجد فواتير مرصودة ومؤهلة لهذه الخدمة في الشهر المحدد.',1;
   IF EXISTS(SELECT 1 FROM Housing.DeductListReport WHERE IdaraID_FK=@IdaraID AND PeriodYear=@Year AND PeriodMonth=@Month AND BillingType=@BillingType AND ISNULL(MeterServiceTypeID_FK,0)=ISNULL(@ServiceID,0) AND IsCurrent=1) THROW 50001,N'يوجد مسير حالي لهذه الخدمة والشهر.',1;
   SET @ReportNo=CONVERT(NVARCHAR(50),NEXT VALUE FOR Housing.DeductListReportNoSequence);
   INSERT Housing.DeductListReport(IdaraID_FK,PeriodYear,PeriodMonth,BillingType,MeterServiceTypeID_FK,CalculationMethod,ReportNo,Notes,entryData,hostName) VALUES(@IdaraID,@Year,@Month,@BillingType,@ServiceID,@CalculationMethod,@ReportNo,@Notes,@EntryData,@HostName);
@@ -87,12 +106,18 @@ ISNULL(b.TotalPrice, 0)
       WHERE details.residentInfoID_FK=b.residentInfoID_FK AND details.IdaraId_FK=@IdaraID
       ORDER BY ISNULL(details.residentDetailsActive,0) DESC,details.residentDetailsID DESC
   ) person
-  WHERE b.BillActive=1
-  AND b.IdaraID_FK=@IdaraID
-  AND b.PeriodYear=@Year
-  AND b.PeriodMonth=@Month
-  AND b.meterServiceTypeID=@ServiceID
-  AND b.BillTypeID_FK <> 3;
+WHERE b.BillActive=1
+AND b.IdaraID_FK=@IdaraID
+AND b.PeriodYear=@Year
+AND b.PeriodMonth=@Month
+AND b.meterServiceTypeID=@ServiceID
+AND b.BillTypeID_FK <> 3
+AND EXISTS
+(
+    SELECT 1
+    FROM #EligibleDeductResidents er
+    WHERE er.residentInfoID = b.residentInfoID_FK
+);
 
   IF NOT EXISTS(SELECT 1 FROM Housing.DeductListReportDetails WHERE DeductListReportID_FK=@ReportID) THROW 50001,N'لا توجد فواتير مؤهلة للمسير المحدد.',1;
 

@@ -63,6 +63,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
             bool canUpdate = false;
             bool canDelete = false;
             bool canUPDATENATIONALID = false;
+            bool canUpdateDashboardScope = false;
 
 
             List<OptionItem> IdaraOptions = new();
@@ -182,6 +183,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         if (permissionName == "UPDATEUSERS") canUpdate = true;
                         if (permissionName == "DELETEUSERS") canDelete = true;
                         if (permissionName == "UPDATENATIONALID") canUPDATENATIONALID = true;
+                        if (permissionName == "UPDATEHOUSINGDASHBOARDSCOPE") canUpdateDashboardScope = true;
                     }
 
 
@@ -215,7 +217,8 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             ["idaraLongName_A"] = "الادارة",
                             ["EntryFullName"] = "منفذ الاجراء",
                             ["DepartmentName"] = "القسم",
-                            ["entryDate"] = "تاريخ التنفيذ"
+                            ["entryDate"] = "تاريخ التنفيذ",
+                            ["DashboardScopeName"] = "نطاق الشاشة التفاعلية"
                         };
 
                         // 🧱 الأعمدة
@@ -261,7 +264,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                                 Label = headerMap.TryGetValue(c.ColumnName, out var label) ? label : c.ColumnName,
                                 Type = colType,
                                 Sortable = true,
-                                Visible = !(isUsersAuthTypeID || isuserActive || isIdaraID|| isfirstName_A || issecondName_A || isthirdName_A || islastName_A || isfirstName_E || issecondName_E || isthirdName_E || islastName_E || isuserTypeID_FK || isnationalIDIssueDate || isdateOfBirth || isgenderID_FK || isnationalityID_FK || isreligionID_FK || ismaritalStatusID_FK || iseducationID_FK || isdistributorID || isInactiveReason || isDepartmentID || isdistributorName_A)
+                                Visible = !c.ColumnName.Equals("ShowFullDashboard", StringComparison.OrdinalIgnoreCase) && !(isUsersAuthTypeID || isuserActive || isIdaraID || isfirstName_A || issecondName_A || isthirdName_A || islastName_A || isfirstName_E || issecondName_E || isthirdName_E || islastName_E || isuserTypeID_FK || isnationalIDIssueDate || isdateOfBirth || isgenderID_FK || isnationalityID_FK || isreligionID_FK || ismaritalStatusID_FK || iseducationID_FK || isdistributorID || isInactiveReason || isDepartmentID || isdistributorName_A)
                             });
                         }
 
@@ -276,8 +279,8 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             }
 
                             // التأكد من وجود حقل الـ Id
-                          
-                            
+
+
 
 
                             // تعبئة p01..p04 لاستخدامها في الفورم
@@ -307,6 +310,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                             dict["p27"] = Get("maritalStatusID_FK");
                             dict["p28"] = Get("educationID_FK");
                             dict["p36"] = Get("distributorID");
+                            dict["p38"] = Get("ShowFullDashboard")?.ToString();
 
                             rowsList.Add(dict);
                         }
@@ -377,11 +381,11 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                     MaxLength = 200,
                     HelpText = "8 خانات على الأقل، وتتضمن حرفًا إنجليزيًا كبيرًا وحرفًا إنجليزيًا صغيرًا."
                 },
-                
 
 
 
-                
+
+
                 new FieldConfig { Name = "p24", Label = "الجنس",Type = "select",   Required = true, ColCss = "3", Options= genderOptions,Select2 = true },
                 new FieldConfig { Name = "p25", Label = "الجنسية",Type = "select",   Required = true, ColCss = "3", Options= nationalityOptions,Select2 = true },
                 new FieldConfig { Name = "p26", Label = "الديانة",Type = "select",   Required = true, ColCss = "3", Options= religionOptions,Select2 = true },
@@ -568,6 +572,33 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
 
             };
 
+            var DashboardScopeFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "UPDATEHOUSINGDASHBOARDSCOPE" },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", Readonly = true },
+                new FieldConfig { Name = "FullName", Label = "المستخدم", Type = "text", Readonly = true, ColCss = "6" },
+                new FieldConfig { Name = "idaraLongName_A", Label = "الإدارة", Type = "text", Readonly = true, ColCss = "6" },
+                new FieldConfig
+                {
+                    Name = "p38",
+                    Label = "نطاق الشاشة التفاعلية",
+                    Type = "select",
+                    Required = true,
+                    ColCss = "6",
+                    Options = new List<OptionItem>
+                    {
+                        new OptionItem { Value = "0", Text = "إدارة المستخدم فقط" },
+                        new OptionItem { Value = "1", Text = "جميع الإدارات" }
+                    }
+                },
+                new FieldConfig { Name = "p35", Label = "سبب تعديل نطاق العرض", Type = "textarea", Required = true, MaxLength = 1000, ColCss = "6" }
+            };
+
             var ReactivateUserFields = new List<FieldConfig>
             {
                 new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
@@ -624,7 +655,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                 Searchable = true,
                 AllowExport = true,
                 PanelTitle = "ادارة المستخدمين ",
-               
+
                 Toolbar = new TableToolbarConfig
                 {
                     ShowRefresh = false,
@@ -633,11 +664,12 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                     ShowExportExcel = false,
                     ShowAdd = canInsert,
                     ShowEdit = canUpdate,
+                    ShowEdit1 = canUpdateDashboardScope,
                     ShowDelete = canDelete,
                     ShowDelete1 = canDelete,
                     ShowDelete2 = canUpdate,
                     ShowBulkDelete = false,
-                    ShowExportPdf=true,
+                    ShowExportPdf = true,
                     ExportConfig = new TableExportConfig
                     {
                         EnablePdf = true,
@@ -647,7 +679,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         PdfOrientation = "portrait",
                         PdfShowPageNumbers = true,
                         Filename = "Residents",
-                        PdfShowGeneratedAt = false, 
+                        PdfShowGeneratedAt = false,
                     },
 
                     Add = new TableAction
@@ -685,7 +717,7 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         ModalMessageClass = "bg-red-50 border border-red-200 text-red-700",
                         OpenForm = new FormConfig
                         {
-                            FormId = "BuildingTypeEditForm", 
+                            FormId = "BuildingTypeEditForm",
                             Title = "تعديل بيانات مستخدم",
                             Method = "post",
                             ActionUrl = "/crud/update",
@@ -754,6 +786,45 @@ namespace SmartFoundation.Mvc.Controllers.ControlPanel
                         RequireSelection = true,
                         MinSelection = 1,
                         MaxSelection = 1
+                    },
+
+                    Edit1 = new TableAction
+                    {
+                        Label = "نطاق الشاشة التفاعلية",
+                        Icon = "fa fa-display",
+                        Color = "info",
+                        Show = canUpdateDashboardScope,
+                        IsEdit = true,
+                        OpenModal = true,
+                        ModalTitle = "تعديل نطاق الشاشة التفاعلية",
+                        OpenForm = new FormConfig
+                        {
+                            FormId = "dashboardScopeEditForm",
+                            Title = "تعديل نطاق الشاشة التفاعلية",
+                            Method = "post",
+                            ActionUrl = "/crud/update",
+                            SubmitText = "حفظ التعديلات",
+                            CancelText = "إلغاء",
+                            Fields = DashboardScopeFields
+                        },
+                        RequireSelection = true,
+                        MinSelection = 1,
+                        MaxSelection = 1,
+                        Guards = new TableActionGuards
+                        {
+                            AppliesTo = "any",
+                            DisableWhenAny = new List<TableActionRule>
+                            {
+                                new TableActionRule
+                                {
+                                    Field = "userActive",
+                                    Op = "eq",
+                                    Value = false,
+                                    Message = "حساب المستخدم غير نشط",
+                                    Priority = 3
+                                }
+                            }
+                        }
                     },
 
                     Delete2 = new TableAction

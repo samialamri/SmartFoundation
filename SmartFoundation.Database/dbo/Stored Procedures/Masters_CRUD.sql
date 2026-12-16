@@ -523,6 +523,19 @@ BEGIN
             END
 
 
+			ELSE IF @ActionType = N'UPDATEHOUSINGDASHBOARDSCOPE'
+				BEGIN
+				    INSERT INTO @Result(IsSuccessful, Message_)
+				    EXEC dbo.UsersSP
+				          @Action            = @ActionType
+				        , @usersID           = @parameter_01
+				        , @ShowFullDashboard = @parameter_38
+				        , @userNote          = @parameter_35
+				        , @idaraID_FK        = @idaraID
+				        , @entryData         = @entrydata
+				        , @hostName          = @hostName;
+				END
+
             ELSE IF @ActionType = 'UPDATEUSERS'
             BEGIN
                 INSERT INTO @Result(IsSuccessful, Message_)
@@ -1745,6 +1758,36 @@ BEGIN
         ----------------------------------------------------------------
         -- HousingSwapApproval
         ----------------------------------------------------------------
+        ELSE IF @pageName_ = 'HousingSwapPreparation'
+        BEGIN
+            IF (SELECT COUNT(*) FROM dbo.V_GetListUserPermission v
+                WHERE v.userID=@entrydata AND v.menuName_E=@pageName_
+                  AND v.permissionTypeName_E=@ActionType)<=0
+            BEGIN
+                SET @ok=0;
+                SET @msg=N'عفوا لاتملك صلاحية لهذه العملية';
+                GOTO Finish;
+            END
+            IF @ActionType NOT IN(N'RESERVEHOUSINGSWAP',N'CANCELHOUSINGSWAP') OR @ActionType IS NULL
+                THROW 50001,N'نوع العملية المطلوبة غير معروف.',1;
+            DECLARE @SwapPrepRequest BIGINT=TRY_CONVERT(BIGINT,@parameter_01),
+                    @SwapPrepTarget BIGINT=TRY_CONVERT(BIGINT,NULLIF(@parameter_30,N''));
+            IF @SwapPrepRequest IS NULL OR @SwapPrepRequest<=0
+               OR (NULLIF(@parameter_30,N'') IS NOT NULL AND (@SwapPrepTarget IS NULL OR @SwapPrepTarget<=0))
+               OR ISNULL(DATALENGTH(@parameter_24),0)<>36
+               OR (@ActionType=N'CANCELHOUSINGSWAP' AND ISNULL(DATALENGTH(@parameter_31),0)<>36)
+               OR DATALENGTH(@parameter_23)>2000
+                THROW 50001,N'بيانات طلب التبديل أو نسخة السجل غير صحيحة.',1;
+            DELETE FROM @Result;
+            INSERT INTO @Result(IsSuccessful,Message_)
+            EXEC Housing.HousingSwapPreparationSP @Action=@ActionType,@ActionID=@SwapPrepRequest,
+                 @VacantTargetBuildingID=@SwapPrepTarget,@RowVersionToken=@parameter_24,
+                 @SwapRowVersionToken=@parameter_31,@Notes=@parameter_23,
+                 @idaraID_FK=@idaraID,@entryData=@entrydata,@hostName=@hostName;
+            SELECT TOP 1 @ok=IsSuccessful,@msg=Message_ FROM @Result;
+            GOTO Finish;
+        END
+
         ELSE IF @pageName_ = 'HousingSwapApproval'
         BEGIN
             IF (

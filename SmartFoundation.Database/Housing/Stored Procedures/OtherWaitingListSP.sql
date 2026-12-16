@@ -1,5 +1,4 @@
-﻿
-CREATE PROCEDURE [Housing].[OtherWaitingListSP] 
+﻿CREATE PROCEDURE [Housing].[OtherWaitingListSP] 
 (
       @Action                       NVARCHAR(200)
     , @ActionID                     BIGINT          = NULL
@@ -168,6 +167,10 @@ IF @OtherHouseLockResult < 0
         N'تجري معالجة أخرى للمنزل؛ حدّث الصفحة وأعد المحاولة.',
         1;
 
+/* HS_SWAP_HOME_GUARD_4_BEGIN */
+IF EXISTS (SELECT 1 FROM Housing.HousingSwapBuildingReservation r WITH (READCOMMITTEDLOCK) WHERE r.buildingDetailsID_FK = @OtherHouseID AND r.IsReleased = 0)
+    THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+/* HS_SWAP_HOME_GUARD_4_END */
 IF NOT EXISTS
 (
     SELECT 1

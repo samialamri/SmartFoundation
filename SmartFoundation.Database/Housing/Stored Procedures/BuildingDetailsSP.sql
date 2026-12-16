@@ -1,5 +1,4 @@
-
-CREATE PROCEDURE [Housing].[BuildingDetailsSP] 
+﻿CREATE PROCEDURE [Housing].[BuildingDetailsSP] 
 (
       @Action                     NVARCHAR(200)
     , @buildingDetailsID           BIGINT          = NULL
@@ -566,6 +565,19 @@ BEGIN
         ----------------------------------------------------------------
         ELSE IF @Action = N'UPDATEBUILDINGDETAILS'
         BEGIN
+            /* HS_SWAP_BUILDING_U_BEGIN */
+            DECLARE @HSHomeU BIGINT=TRY_CONVERT(BIGINT,@buildingDetailsID), @HSAdminU INT, @HSLockU INT, @HSResourceU NVARCHAR(255);
+            SELECT @HSAdminU=IdaraId_FK FROM Housing.BuildingDetails WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID=@HSHomeU AND buildingDetailsActive=1;
+            IF @HSAdminU IS NULL OR @HSAdminU<=0 THROW 50001,N'المنزل غير موجود أو تغيرت حالته.',1;
+            SET @HSResourceU=CONCAT(N'Housing.Occupancy:',@HSAdminU,N':',@HSHomeU);
+            EXEC @HSLockU=sys.sp_getapplock @Resource=@HSResourceU,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+            IF @HSLockU<0 THROW 50001,N'المنزل قيد المعالجة؛ يرجى إعادة المحاولة.',1;
+            IF NOT EXISTS(SELECT 1 FROM Housing.BuildingDetails WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID=@HSHomeU AND IdaraId_FK=@HSAdminU AND buildingDetailsActive=1)
+                THROW 50001,N'تغيرت حالة المنزل؛ يرجى إعادة المحاولة.',1;
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapBuildingReservation WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID_FK=@HSHomeU AND IsReleased=0)
+                THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_BUILDING_U_END */
+
             IF @buildingDetailsID IS NULL
             BEGIN
                 ;THROW 50001, N'رقم السجل مطلوب للتحديث', 1;
@@ -1083,6 +1095,19 @@ END
         ----------------------------------------------------------------
         ELSE IF @Action = N'DELETEBUILDINGDETAILS'
         BEGIN
+            /* HS_SWAP_BUILDING_D_BEGIN */
+            DECLARE @HSHomeD BIGINT=TRY_CONVERT(BIGINT,@buildingDetailsID), @HSAdminD INT, @HSLockD INT, @HSResourceD NVARCHAR(255);
+            SELECT @HSAdminD=IdaraId_FK FROM Housing.BuildingDetails WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID=@HSHomeD AND buildingDetailsActive=1;
+            IF @HSAdminD IS NULL OR @HSAdminD<=0 THROW 50001,N'المنزل غير موجود أو تغيرت حالته.',1;
+            SET @HSResourceD=CONCAT(N'Housing.Occupancy:',@HSAdminD,N':',@HSHomeD);
+            EXEC @HSLockD=sys.sp_getapplock @Resource=@HSResourceD,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+            IF @HSLockD<0 THROW 50001,N'المنزل قيد المعالجة؛ يرجى إعادة المحاولة.',1;
+            IF NOT EXISTS(SELECT 1 FROM Housing.BuildingDetails WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID=@HSHomeD AND IdaraId_FK=@HSAdminD AND buildingDetailsActive=1)
+                THROW 50001,N'تغيرت حالة المنزل؛ يرجى إعادة المحاولة.',1;
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapBuildingReservation WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID_FK=@HSHomeD AND IsReleased=0)
+                THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_BUILDING_D_END */
+
             IF @buildingDetailsID IS NULL
             BEGIN
                 ;THROW 50001, N'رقم السجل مطلوب للحذف', 1;

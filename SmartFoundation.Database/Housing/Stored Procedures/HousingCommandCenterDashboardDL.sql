@@ -7085,6 +7085,27 @@ END
    ============================================================ */
 
 DROP TABLE IF EXISTS #HCC_MainOperational;
+DROP TABLE IF EXISTS #HCC_OperationalSnapshot;
+
+/* HCC PERFORMANCE OPTIMIZATION
+   Materialize the operational view independently
+   to avoid inefficient combined execution plans.
+*/
+
+SELECT
+      buildingDetailsID
+    , BuildingIdaraID
+    , LastActionID
+    , LastActionTypeID
+INTO #HCC_OperationalSnapshot
+FROM Housing.V_GetGeneralListForBuilding;
+
+CREATE CLUSTERED INDEX IX_HCC_OperationalSnapshot
+ON #HCC_OperationalSnapshot
+(
+    buildingDetailsID,
+    BuildingIdaraID
+);
 
 SELECT
       bd.buildingDetailsID
@@ -7122,7 +7143,7 @@ INNER JOIN Housing.BuildingClass bc
 INNER JOIN dbo.Idara i
     ON i.idaraID = bd.IdaraId_FK
 
-LEFT JOIN Housing.V_GetGeneralListForBuilding operational
+LEFT JOIN #HCC_OperationalSnapshot operational
     ON operational.buildingDetailsID =
        bd.buildingDetailsID
    AND operational.BuildingIdaraID =
@@ -7166,7 +7187,7 @@ CREATE UNIQUE CLUSTERED INDEX
     IX_HCC_MainOperational_Building
 ON #HCC_MainOperational (buildingDetailsID);
 
-
+DROP TABLE IF EXISTS #HCC_OperationalSnapshot;
 
 
     -------------------------------------------------------------------

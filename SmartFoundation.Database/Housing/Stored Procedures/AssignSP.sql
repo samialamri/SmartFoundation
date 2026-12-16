@@ -640,7 +640,11 @@ END;
             IF @APH_HouseLockResult_A < 0
                 THROW 50001,N'تجري معالجة أخرى للمنزل؛ حدّث الصفحة وأعد المحاولة.',1;
 
-            IF NOT EXISTS
+            /* HS_SWAP_HOME_GUARD_1_BEGIN */
+IF EXISTS (SELECT 1 FROM Housing.HousingSwapBuildingReservation r WITH (READCOMMITTEDLOCK) WHERE r.buildingDetailsID_FK = @APH_HouseID_A AND r.IsReleased = 0)
+    THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+/* HS_SWAP_HOME_GUARD_1_END */
+IF NOT EXISTS
             (
                SELECT 1
                FROM Housing.V_GetGeneralListForBuilding c
@@ -1076,7 +1080,11 @@ INSERT INTO  Housing.BuildingAction
             IF @APH_HouseLockResult_U < 0
                 THROW 50001,N'تجري معالجة أخرى للمنزل؛ حدّث الصفحة وأعد المحاولة.',1;
 
-            IF NOT EXISTS
+            /* HS_SWAP_HOME_GUARD_2_BEGIN */
+IF EXISTS (SELECT 1 FROM Housing.HousingSwapBuildingReservation r WITH (READCOMMITTEDLOCK) WHERE r.buildingDetailsID_FK = @APH_HouseID_U AND r.IsReleased = 0)
+    THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+/* HS_SWAP_HOME_GUARD_2_END */
+IF NOT EXISTS
             (
                SELECT 1
                FROM Housing.V_GetGeneralListForBuilding c

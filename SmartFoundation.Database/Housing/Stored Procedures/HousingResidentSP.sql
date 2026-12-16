@@ -1,5 +1,4 @@
-﻿
-CREATE   PROCEDURE [Housing].[HousingResidentSP] 
+﻿CREATE   PROCEDURE [Housing].[HousingResidentSP] 
 (
       @Action                               NVARCHAR(200)
     , @ActionID                             BIGINT          = NULL
@@ -97,6 +96,28 @@ BEGIN
         ----------------------------------------------------------------
         IF @Action = N'HOUSINGESRESIDENTSCUSTDY'
         BEGIN
+    /* HS_C4_CUSTODY_BEGIN */
+    DECLARE @HS4Resident BIGINT=TRY_CONVERT(BIGINT,@residentInfoID),@HS4Building BIGINT=TRY_CONVERT(BIGINT,@buildingDetailsID),@HS4Last BIGINT=TRY_CONVERT(BIGINT,@LastActionID),@HS4Resource NVARCHAR(255),@HS4Lock INT;
+    IF @HS4Resident IS NULL OR @HS4Resident<=0 OR @HS4Building IS NULL OR @HS4Building<=0 OR @HS4Last IS NULL OR @HS4Last<=0 OR @IdaraID_INT IS NULL OR @IdaraID_INT<=0 OR @ActionID IS NULL
+        THROW 50001,N'سياق تسجيل العهدة غير مطابق للإجراء 45 الحالي.',1;
+    SET @HS4Resource=CONCAT(N'Housing.Occupancy:',@IdaraID_INT,N':',@HS4Building);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentOccupancy:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    IF NOT EXISTS(SELECT 1 FROM Housing.V_WaitingList w WHERE w.ActionID=@ActionID AND w.residentInfoID=@HS4Resident AND w.buildingDetailsID=@HS4Building AND w.IdaraId=@IdaraID_INT AND w.LastActionID=@HS4Last AND w.LastActionTypeID=45)
+       OR NOT EXISTS(SELECT 1 FROM Housing.BuildingAction WITH (READCOMMITTEDLOCK) WHERE buildingActionID=@HS4Last AND buildingActionTypeID_FK=45 AND buildingActionActive=1 AND residentInfoID_FK=@HS4Resident AND buildingDetailsID_FK=@HS4Building AND IdaraId_FK=@IdaraID_INT)
+       OR NOT EXISTS(SELECT 1 FROM Housing.BuildingDetails WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID=@HS4Building AND buildingDetailsActive=1 AND IdaraId_FK=@IdaraID_INT)
+        THROW 50001,N'سياق تسجيل العهدة غير مطابق للإجراء 45 الحالي.',1;
+    IF EXISTS(SELECT 1 FROM Housing.HousingSwapBuildingReservation WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID_FK=@HS4Building AND IsReleased=0)
+        THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+    IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND IsReleased=0)
+        THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+    SELECT @buildingDetailsNo=buildingDetailsNo FROM Housing.BuildingDetails WHERE buildingDetailsID=@HS4Building;
+    SELECT @HasMeterService=COUNT(*) FROM Housing.MeterForBuilding WHERE buildingDetailsID_FK=@HS4Building AND meterForBuildingActive=1 AND (meterForBuildingEndDate IS NULL OR CAST(meterForBuildingEndDate AS DATE)>CAST(GETDATE() AS DATE));
+    /* HS_C4_CUSTODY_END */
+
        
 
 

@@ -838,6 +838,14 @@
     <Build Include="Housing\Stored Procedures\HousingSwapRequestDL.sql" />
     <Build Include="Housing\Stored Procedures\HousingSwapApprovalSP.sql" />
     <Build Include="Housing\Stored Procedures\HousingSwapApprovalDL.sql" />
+    <Build Include="Housing\Tables\HousingSwapPeriodicReadEffect.sql" />
+    <Build Include="Housing\Tables\HousingSwapMeterRead.sql" />
+    <Build Include="Housing\Tables\HousingSwapFinancialPreparation.sql" />
+    <Build Include="Housing\Tables\HousingSwapExemptionPaymentLink.sql" />
+    <Build Include="Housing\Tables\HousingSwapExemptionClosure.sql" />
+    <Build Include="Housing\Tables\HousingSwapBillLink.sql" />
+    <Build Include="Housing\Views\V_GetGeneralListForBuilding_lasteditionbeforeedit20261216.sql" />
+    <Build Include="Housing\Stored Procedures\HousingSwapPreparationSP.sql" />
   </ItemGroup>
   <ItemGroup>
     <ArtifactReference Include="$(DacPacRootPath)\Extensions\Microsoft\SQLDB\Extensions\SqlServer\150\SqlSchemas\master.dacpac">

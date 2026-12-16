@@ -1,5 +1,4 @@
-
-CREATE PROCEDURE [Housing].[WaitingListMoveListSP] 
+﻿CREATE PROCEDURE [Housing].[WaitingListMoveListSP] 
 (
       @Action                       NVARCHAR(200)
     , @ActionID                     BIGINT          = NULL
@@ -194,6 +193,31 @@ BEGIN
         ----------------------------------------------------------------
         ELSE IF @Action = N'MOVEWAITINGLISTAPPROVE'
        BEGIN
+    /* HS_C4_APPROVE_BEGIN */
+    DECLARE @HS4Resident BIGINT,@HS4From INT,@HS4Resource NVARCHAR(255),@HS4Lock INT;
+    SELECT @HS4Resident=b.residentInfoID_FK,@HS4From=b.IdaraId_FK
+    FROM Housing.BuildingAction b WITH (READCOMMITTEDLOCK)
+    WHERE b.buildingActionID=@ActionID AND b.buildingActionTypeID_FK=32 AND b.buildingActionActive=1
+      AND b.buildingActionExtraInt1=@IdaraID_INT;
+    IF @HS4Resident IS NULL OR @HS4Resident<=0 OR @HS4From IS NULL OR @HS4From<=0 OR @IdaraID_INT IS NULL OR @HS4From=@IdaraID_INT
+       OR TRY_CONVERT(BIGINT,@residentInfoID_FK) IS NULL OR TRY_CONVERT(BIGINT,@residentInfoID_FK)<>@HS4Resident
+        THROW 50001,N'بيانات مالك طلب النقل أو وجهته غير مطابقة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentHousing:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentOccupancy:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    IF NOT EXISTS(SELECT 1 FROM Housing.BuildingAction WITH (READCOMMITTEDLOCK) WHERE buildingActionID=@ActionID AND buildingActionTypeID_FK=32 AND buildingActionActive=1 AND residentInfoID_FK=@HS4Resident AND IdaraId_FK=@HS4From AND buildingActionExtraInt1=@IdaraID_INT)
+       OR EXISTS(SELECT 1 FROM Housing.BuildingAction WITH (READCOMMITTEDLOCK) WHERE buildingActionParentID=@ActionID)
+       OR (SELECT COUNT_BIG(*) FROM Housing.ResidentDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND residentDetailsActive=1)<>1
+       OR NOT EXISTS(SELECT 1 FROM Housing.ResidentDetails rd WITH (READCOMMITTEDLOCK) JOIN Housing.ResidentInfo ri WITH (READCOMMITTEDLOCK) ON ri.residentInfoID=rd.residentInfoID_FK WHERE rd.residentInfoID_FK=@HS4Resident AND rd.residentDetailsActive=1 AND rd.IdaraId_FK=@HS4From AND rd.generalNo_FK=TRY_CONVERT(BIGINT,@GeneralNo) AND ri.residentInfoActive=1 AND CONVERT(NVARCHAR(100),ri.NationalID)=@NationalID)
+        THROW 50001,N'بيانات مالك طلب النقل أو وجهته غير مطابقة.',1;
+    SET @IdaraID_Old=@HS4From;
+    IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND IsReleased=0)
+        THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+    /* HS_C4_APPROVE_END */
+
 
         
             IF @ActionID IS NULL

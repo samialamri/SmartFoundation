@@ -1,4 +1,4 @@
-CREATE PROCEDURE [Housing].[WaitingListByResidentSP] 
+﻿CREATE PROCEDURE [Housing].[WaitingListByResidentSP] 
 (
       @Action                       NVARCHAR(200)
     , @ActionID                     BIGINT          = NULL
@@ -129,6 +129,24 @@ BEGIN
 
          IF @Action IN(N'MOVEWAITINGLIST',N'DELETERESIDENTALLWAITINGLIST')
         BEGIN
+    /* HS_C4_WAITING_BEGIN: shared gate for the two approved operations */
+    DECLARE @HS4Resident BIGINT=TRY_CONVERT(BIGINT,@residentInfoID_FK),@HS4Resource NVARCHAR(255),@HS4Lock INT;
+    IF @HS4Resident IS NULL OR @HS4Resident<=0 OR @IdaraID_INT IS NULL OR @IdaraID_INT<=0
+        THROW 50001,N'بيانات المستفيد أو الإدارة غير صحيحة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentHousing:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    SET @HS4Resource=CONCAT(N'Housing.ResidentOccupancy:',@HS4Resident);
+    EXEC @HS4Lock=sys.sp_getapplock @Resource=@HS4Resource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
+    IF @HS4Lock<0 THROW 50001,N'تجري معالجة أخرى؛ يرجى إعادة المحاولة.',1;
+    IF (SELECT COUNT_BIG(*) FROM Housing.ResidentDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND residentDetailsActive=1)<>1
+       OR NOT EXISTS(SELECT 1 FROM Housing.ResidentDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND residentDetailsActive=1 AND IdaraId_FK=@IdaraID_INT)
+       OR NOT EXISTS(SELECT 1 FROM Housing.ResidentInfo WITH (READCOMMITTEDLOCK) WHERE residentInfoID=@HS4Resident AND residentInfoActive=1)
+        THROW 50001,N'ملف المستفيد ليس في إدارتك حاليا.',1;
+    IF EXISTS(SELECT 1 FROM Housing.HousingSwapDetails WITH (READCOMMITTEDLOCK) WHERE residentInfoID_FK=@HS4Resident AND IsReleased=0)
+        THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+    /* HS_C4_WAITING_END */
+
             DECLARE @FinancialBalanceDetails TABLE
             (
                   IdaraID INT NULL

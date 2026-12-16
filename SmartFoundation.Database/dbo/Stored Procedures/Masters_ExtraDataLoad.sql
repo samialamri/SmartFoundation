@@ -1,4 +1,4 @@
-CREATE PROCEDURE [dbo].[Masters_ExtraDataLoad]
+﻿CREATE PROCEDURE [dbo].[Masters_ExtraDataLoad]
       @pageName_      NVARCHAR(400)
     , @ActionType     NVARCHAR(100)
     , @idaraID        INT
@@ -874,17 +874,16 @@ ELSE IF @ActionType = N'GetGeneralRefundsByPayment'
 BEGIN
     DECLARE @SelectedRefundPaymentID BIGINT =
         TRY_CONVERT(BIGINT, NULLIF(LTRIM(RTRIM(@parameter_01)), N''));
+
     DECLARE @SelectedRefundResidentID BIGINT = NULL;
     DECLARE @SelectedRefundServiceID BIGINT = NULL;
 
     IF @SelectedRefundPaymentID IS NULL OR @SelectedRefundPaymentID <= 0
         THROW 50001, N'رقم السداد المحدد غير صحيح', 1;
 
-    -- The trusted @idaraID must come from the existing gateway/session.
-    -- Verify the selected original credit and department before returning rows.
     SELECT
           @SelectedRefundResidentID = p.residentInfoID_FK
-        , @SelectedRefundServiceID  = p.BillChargeTypeID_FK
+        , @SelectedRefundServiceID = p.BillChargeTypeID_FK
     FROM Housing.BuildingPayment AS p
     INNER JOIN Housing.DeductList AS dd
         ON dd.deductListID = p.deductListID_FK
@@ -907,31 +906,57 @@ BEGIN
        )
         THROW 50001, N'السداد غير موجود ضمن نطاق الإدارة المصرح بها', 1;
 
-    -- One accordion item per RefundID, NOT per allocation row.
-    -- A refund can span multiple original payments. The displayed primary
-    -- amount is its allocation to the SELECTED payment; total is separate.
+    -- ==============================================
+    -- استعراض مستندات الإعادة بكامل تفاصيلها
+    -- ==============================================
+
     SELECT
           r.RefundID
-        , CONCAT(N'إعادة رقم ', CONVERT(NVARCHAR(30), r.RefundID)) AS AccordionTitle
-        , CONVERT(NVARCHAR(10), r.RefundDate, 23) AS RefundDateText
-        , CONCAT(CONVERT(NVARCHAR(40),
-              CONVERT(DECIMAL(18,2), allocations.AllocatedAmount)), N' ر.س') AS AllocatedAmountText
-        , CONCAT(CONVERT(NVARCHAR(40),
-              CONVERT(DECIMAL(18,2), r.RefundAmount)), N' ر.س') AS RefundAmountText
+
+        , CONCAT(
+            N'إعادة رقم ',
+            CONVERT(NVARCHAR(30), r.RefundID)
+          ) AS AccordionTitle
+
+        , CONVERT(NVARCHAR(10), r.RefundDate, 23)
+            AS RefundDateText
+
+        , CONCAT(
+            CONVERT(NVARCHAR(40),
+                CONVERT(DECIMAL(18,2), allocations.AllocatedAmount)),
+            N' ر.س'
+          ) AS AllocatedAmountText
+
+        , CONCAT(
+            CONVERT(NVARCHAR(40),
+                CONVERT(DECIMAL(18,2), r.RefundAmount)),
+            N' ر.س'
+          ) AS RefundAmountText
+
         , CASE r.RefundStatus
               WHEN 1 THEN N'مؤكدة'
               WHEN 2 THEN N'ملغاة'
               ELSE N'حالة غير معروفة'
           END AS RefundStatusText
+
         , CASE r.RefundStatus
               WHEN 1 THEN N'success'
               WHEN 2 THEN N'danger'
               ELSE N'warning'
           END AS RefundStatusTone
+
         , r.RefundReference
+
         , r.RefundDetails
-        , CONVERT(NVARCHAR(30), @SelectedRefundPaymentID) AS SelectedPaymentID
-        , COALESCE(CONVERT(NVARCHAR(30), ledger.paymentID), N'لا يوجد') AS LedgerPaymentIDText
+
+        , CONVERT(NVARCHAR(30), @SelectedRefundPaymentID)
+            AS SelectedPaymentID
+
+        , COALESCE(
+            CONVERT(NVARCHAR(30), ledger.paymentID),
+            N'لا يوجد'
+          ) AS LedgerPaymentIDText
+
         , CASE
               WHEN r.RefundStatus = 1
                AND ledger.paymentID IS NOT NULL
@@ -945,137 +970,259 @@ BEGIN
                AND ledger.IdaraId_FK = r.IdaraId_FK
                AND docs.deductActive = 1
                    THEN N'متطابقة'
+
               WHEN r.RefundStatus = 2
-               AND (ledger.paymentID IS NULL OR
-                    ledger.buildingPayementActive = 0 OR
-                    docs.deductActive = 0)
+               AND (
+                    ledger.paymentID IS NULL
+                    OR ledger.buildingPayementActive = 0
+                    OR docs.deductActive = 0
+               )
                    THEN N'ملغاة محاسبيًا'
+
               ELSE N'تحتاج مراجعة'
+
           END AS LedgerStatusText
-        , COALESCE(NULLIF(r.CancellationReason, N''), N'—') AS CancellationReasonText
+
+        , COALESCE(
+            NULLIF(r.CancellationReason, N''),
+            N'—'
+          ) AS CancellationReasonText
+
+        -- الحقول الجديدة
+
+        , refundDetails.PaymentsCount
+            AS RefundPaymentsCount
+
+        , COALESCE(
+            refundDetails.PaymentsDetailsText,
+            N'—'
+          ) AS RefundPaymentsDetailsText
+
+        , CASE
+            WHEN refundDetails.PaymentsTotal IS NULL
+                THEN N'—'
+            ELSE CONCAT(
+                CONVERT(NVARCHAR(40), refundDetails.PaymentsTotal),
+                N' ر.س'
+            )
+          END AS RefundPaymentsTotalText
+
     FROM Housing.UnallocatedPaymentRefund AS r
+
     INNER JOIN
     (
         SELECT
               rd.RefundID_FK
-            , SUM(CONVERT(DECIMAL(38,2), rd.AllocatedAmount)) AS AllocatedAmount
+            , SUM(CONVERT(DECIMAL(38,2), rd.AllocatedAmount))
+                AS AllocatedAmount
+
         FROM Housing.UnallocatedPaymentRefundDetail AS rd
+
         WHERE rd.PaymentID_FK = @SelectedRefundPaymentID
+
         GROUP BY rd.RefundID_FK
+
     ) AS allocations
         ON allocations.RefundID_FK = r.RefundID
+
+    -- ==============================================
+    -- جميع السدادات المرتبطة بنفس مستند الإعادة
+    -- ==============================================
+
+    OUTER APPLY
+    (
+        SELECT
+
+              COUNT(*) AS PaymentsCount
+
+            , SUM(p.AllocatedAmount) AS PaymentsTotal
+
+            , STRING_AGG(
+                CONVERT(NVARCHAR(MAX),
+                    CONCAT(
+                        N'السداد رقم ',
+                        p.PaymentID,
+                        N' : ',
+                        CONVERT(NVARCHAR(40), p.AllocatedAmount),
+                        N' ر.س'
+                    )
+                ),
+                N' | '
+              ) WITHIN GROUP (
+                  ORDER BY p.PaymentID
+              ) AS PaymentsDetailsText
+
+        FROM
+        (
+            SELECT
+
+                  rd.PaymentID_FK AS PaymentID
+
+                , SUM(
+                    CONVERT(DECIMAL(38,2), rd.AllocatedAmount)
+                  ) AS AllocatedAmount
+
+            FROM Housing.UnallocatedPaymentRefundDetail AS rd
+
+            INNER JOIN Housing.BuildingPayment AS bp
+                ON bp.paymentID = rd.PaymentID_FK
+
+            WHERE rd.RefundID_FK = r.RefundID
+              AND bp.residentInfoID_FK = r.ResidentInfoID_FK
+              AND bp.BillChargeTypeID_FK = r.BillChargeTypeID_FK
+              AND bp.IdaraId_FK = r.IdaraId_FK
+
+            GROUP BY rd.PaymentID_FK
+
+        ) AS p
+
+    ) AS refundDetails
+
     LEFT JOIN Housing.BuildingPayment AS ledger
         ON ledger.UnallocatedRefundID_FK = r.RefundID
+
     LEFT JOIN Housing.DeductList AS docs
         ON docs.deductListID = ledger.deductListID_FK
+
     WHERE r.ResidentInfoID_FK = @SelectedRefundResidentID
       AND r.BillChargeTypeID_FK = @SelectedRefundServiceID
       AND r.IdaraId_FK = @idaraID
       AND r.RefundStatus IN (1, 2)
-      
 
-      -- إضافة عمليات ربط الرصيد بالمباني إلى نفس السجل
-UNION ALL
+    -- ==============================================
+    -- عمليات ربط الرصيد بالمباني
+    -- ==============================================
 
-SELECT
-    -a.AllocationID AS RefundID,
+    UNION ALL
 
-    CONCAT(
-        N'ربط رقم ',
-        a.AllocationID,
-        N' بالمبنى ',
-        b.buildingDetailsNo
-    ) AS AccordionTitle,
+    SELECT
 
-    CONVERT(NVARCHAR(10), a.EntryDate, 23)
-        AS RefundDateText,
+          -a.AllocationID AS RefundID
 
-    CONCAT(
-        CONVERT(NVARCHAR(40),
-            CONVERT(DECIMAL(18,2), a.AllocatedAmount)),
-        N' ر.س'
-    ) AS AllocatedAmountText,
+        , CONCAT(
+            N'ربط رقم ',
+            a.AllocationID,
+            N' بالمبنى ',
+            b.buildingDetailsNo
+          ) AS AccordionTitle
 
-    CONCAT(
-        CONVERT(NVARCHAR(40),
-            CONVERT(DECIMAL(18,2), a.AllocatedAmount)),
-        N' ر.س'
-    ) AS RefundAmountText,
+        , CONVERT(NVARCHAR(10), a.EntryDate, 23)
+            AS RefundDateText
 
-    CASE a.AllocationStatus
-        WHEN 1 THEN N'مرتبطة بمبنى'
-        WHEN 2 THEN N'ملغاة'
-        ELSE N'تحتاج مراجعة'
-    END AS RefundStatusText,
+        , CONCAT(
+            CONVERT(NVARCHAR(40),
+                CONVERT(DECIMAL(18,2), a.AllocatedAmount)),
+            N' ر.س'
+          ) AS AllocatedAmountText
 
-    CASE a.AllocationStatus
-        WHEN 1 THEN N'info'
-        WHEN 2 THEN N'danger'
-        ELSE N'warning'
-    END AS RefundStatusTone,
+        , CONCAT(
+            CONVERT(NVARCHAR(40),
+                CONVERT(DECIMAL(18,2), a.AllocatedAmount)),
+            N' ر.س'
+          ) AS RefundAmountText
 
-    a.AllocationReference AS RefundReference,
+        , CASE a.AllocationStatus
+              WHEN 1 THEN N'مرتبطة بمبنى'
+              WHEN 2 THEN N'ملغاة'
+              ELSE N'تحتاج مراجعة'
+          END AS RefundStatusText
 
-    a.AllocationDetails AS RefundDetails,
+        , CASE a.AllocationStatus
+              WHEN 1 THEN N'info'
+              WHEN 2 THEN N'danger'
+              ELSE N'warning'
+          END AS RefundStatusTone
 
-    CONVERT(NVARCHAR(30), a.SourcePaymentID_FK)
-        AS SelectedPaymentID,
+        , a.AllocationReference AS RefundReference
 
-    CONCAT(
-        N'خصم: ',
-        COALESCE(CONVERT(NVARCHAR(30), debit.paymentID), N'غير موجود'),
-        N' / إضافة: ',
-        COALESCE(CONVERT(NVARCHAR(30), credit.paymentID), N'غير موجود')
-    ) AS LedgerPaymentIDText,
+        , a.AllocationDetails AS RefundDetails
 
-    CASE
-        WHEN a.AllocationStatus = 1
-         AND debit.amount = -a.AllocatedAmount
-         AND credit.amount = a.AllocatedAmount
-         AND debit.buildingPaymentTypeID_FK = 7
-         AND credit.buildingPaymentTypeID_FK = 7
-         AND debit.buildingPaymentLinkStatusID_FK = 2
-         AND credit.buildingPaymentLinkStatusID_FK = 1
-         AND debit.buildingPayementActive = 1
-         AND credit.buildingPayementActive = 1
-         AND debit.deductListID_FK = a.DeductListID_FK
-         AND credit.deductListID_FK = a.DeductListID_FK
-         AND doc.deductActive = 1
-         AND TRY_CONVERT(BIGINT, credit.buildingDetailsID_FK)
-             = a.TargetBuildingID_FK
-        THEN N'متطابقة'
+        , CONVERT(NVARCHAR(30), a.SourcePaymentID_FK)
+            AS SelectedPaymentID
 
-        ELSE N'تحتاج مراجعة'
-    END AS LedgerStatusText,
+        , CONCAT(
+            N'خصم: ',
+            COALESCE(
+                CONVERT(NVARCHAR(30), debit.paymentID),
+                N'غير موجود'
+            ),
+            N' / إضافة: ',
+            COALESCE(
+                CONVERT(NVARCHAR(30), credit.paymentID),
+                N'غير موجود'
+            )
+          ) AS LedgerPaymentIDText
 
-    N'—' AS CancellationReasonText
+        , CASE
+              WHEN a.AllocationStatus = 1
+               AND debit.amount = -a.AllocatedAmount
+               AND credit.amount = a.AllocatedAmount
+               AND debit.buildingPaymentTypeID_FK = 7
+               AND credit.buildingPaymentTypeID_FK = 7
+               AND debit.buildingPaymentLinkStatusID_FK = 2
+               AND credit.buildingPaymentLinkStatusID_FK = 1
+               AND debit.buildingPayementActive = 1
+               AND credit.buildingPayementActive = 1
+               AND debit.deductListID_FK = a.DeductListID_FK
+               AND credit.deductListID_FK = a.DeductListID_FK
+               AND doc.deductActive = 1
+               AND TRY_CONVERT(BIGINT, credit.buildingDetailsID_FK)
+                   = a.TargetBuildingID_FK
+                   THEN N'متطابقة'
 
-FROM Housing.GeneralBalanceBuildingAllocation a
+              ELSE N'تحتاج مراجعة'
 
-INNER JOIN Housing.BuildingDetails b
-    ON b.buildingDetailsID = a.TargetBuildingID_FK
-   AND b.IdaraId_FK = @idaraID
+          END AS LedgerStatusText
 
-LEFT JOIN Housing.BuildingPayment debit
-    ON debit.paymentID = a.SourceMovementPaymentID_FK
+        , N'—' AS CancellationReasonText
 
-LEFT JOIN Housing.BuildingPayment credit
-    ON credit.paymentID = a.TargetMovementPaymentID_FK
+        -- الحقول المقابلة لحقول الإعادة الجديدة
 
-LEFT JOIN Housing.DeductList doc
-    ON doc.deductListID = a.DeductListID_FK
+        , 1 AS RefundPaymentsCount
 
-WHERE a.SourcePaymentID_FK = @SelectedRefundPaymentID
-  AND a.ResidentInfoID_FK = @SelectedRefundResidentID
-  AND a.BillChargeTypeID_FK = @SelectedRefundServiceID
-  AND a.IdaraID_FK = @idaraID
-  AND a.AllocationStatus IN (1, 2)
+        , CONVERT(NVARCHAR(MAX),
+            CONCAT(
+                N'السداد رقم ',
+                a.SourcePaymentID_FK,
+                N' : ',
+                CONVERT(NVARCHAR(40),
+                    CONVERT(DECIMAL(18,2), a.AllocatedAmount)),
+                N' ر.س'
+            )
+          ) AS RefundPaymentsDetailsText
 
-ORDER BY RefundDateText DESC, RefundID DESC;
-   -- ORDER BY r.RefundDate DESC, r.RefundID DESC;
+        , CONCAT(
+            CONVERT(NVARCHAR(40),
+                CONVERT(DECIMAL(38,2), a.AllocatedAmount)),
+            N' ر.س'
+          ) AS RefundPaymentsTotalText
+
+    FROM Housing.GeneralBalanceBuildingAllocation AS a
+
+    INNER JOIN Housing.BuildingDetails AS b
+        ON b.buildingDetailsID = a.TargetBuildingID_FK
+       AND b.IdaraId_FK = @idaraID
+
+    LEFT JOIN Housing.BuildingPayment AS debit
+        ON debit.paymentID = a.SourceMovementPaymentID_FK
+
+    LEFT JOIN Housing.BuildingPayment AS credit
+        ON credit.paymentID = a.TargetMovementPaymentID_FK
+
+    LEFT JOIN Housing.DeductList AS doc
+        ON doc.deductListID = a.DeductListID_FK
+
+    WHERE a.SourcePaymentID_FK = @SelectedRefundPaymentID
+      AND a.ResidentInfoID_FK = @SelectedRefundResidentID
+      AND a.BillChargeTypeID_FK = @SelectedRefundServiceID
+      AND a.IdaraID_FK = @idaraID
+      AND a.AllocationStatus IN (1, 2)
+
+    ORDER BY RefundDateText DESC, RefundID DESC;
+
 END
 
-        END
+END
 
 
     -------------------------------------------------------------------

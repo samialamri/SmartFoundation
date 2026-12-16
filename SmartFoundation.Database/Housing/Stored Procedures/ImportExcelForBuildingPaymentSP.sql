@@ -1,4 +1,4 @@
-
+﻿
 
 CREATE   PROCEDURE [Housing].[ImportExcelForBuildingPaymentSP]
 (
@@ -454,12 +454,12 @@ DECLARE @DeductListName NVARCHAR(255) =
 
 
         EXEC Housing.usp_ClassifyAndLinkBuildingPayments
-             @DeductListID = @DedcutID,
-             @ApplyChanges = 1,
-             @ShowDetails = 0,
-             @ReturnResults = 0,
-             @ChangedBy = @entryData;
-
+     @DeductListID = @DedcutID,
+     @ApplyChanges = 1,
+     @ShowDetails = 0,
+     @ReturnResults = 0,
+     @ChangedBy = @entryData
+WITH RECOMPILE;
 
                             /* ============================================================
            Excel vs Manual Salary Deductions

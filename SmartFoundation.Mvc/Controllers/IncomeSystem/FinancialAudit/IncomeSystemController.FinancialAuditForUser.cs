@@ -2270,7 +2270,7 @@ Edit2 = new TableAction
 
     RequireSelection = true,
     MinSelection = 1,
-    MaxSelection = 100
+    MaxSelection = 1
 },
 // ==============================================
 // ربط الرصيد العام بمبنى
@@ -2416,7 +2416,7 @@ OpenForm = generalBalanceLinkForm,
         new SmartAccordionAction
         {
             Key = "CANCELGENERALBALANCEREFUND",
-            Text = "إلغاء المعالجة",
+            Text = "إلغاء مستند الإعادة بالكامل",
             Icon = "fa-solid fa-ban",
             Tone = "danger",
 
@@ -2499,7 +2499,7 @@ MultiContextDetailFields = new List<string>
         // بيانات رأس البطاقة
         TitleField = "AccordionTitle",
         SubtitleField = "RefundDateText",
-        AmountField = "AllocatedAmountText",
+        AmountField = "RefundAmountText",
         StatusField = "RefundStatusText",
         StatusToneField = "RefundStatusTone",
 
@@ -2537,6 +2537,23 @@ MultiContextDetailFields = new List<string>
                 Label = "إجمالي مبلغ عملية الإعادة",
                 Field = "RefundAmountText"
             },
+            new SmartAccordionFieldMap
+{
+    Label = "عدد السدادات المرتبطة بالمستند",
+    Field = "RefundPaymentsCount"
+},
+
+new SmartAccordionFieldMap
+{
+    Label = "جميع السدادات المرتبطة بالمستند",
+    Field = "RefundPaymentsDetailsText"
+},
+
+new SmartAccordionFieldMap
+{
+    Label = "إجمالي مبالغ السدادات المرتبطة",
+    Field = "RefundPaymentsTotalText"
+},
 
             new SmartAccordionFieldMap
             {

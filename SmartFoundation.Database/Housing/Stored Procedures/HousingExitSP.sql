@@ -1,4 +1,4 @@
-CREATE PROCEDURE [Housing].[HousingExitSP] 
+﻿CREATE PROCEDURE [Housing].[HousingExitSP] 
 (
       @Action                               NVARCHAR(200)
     , @ActionID                             BIGINT          = NULL
@@ -154,6 +154,14 @@ DECLARE @PenaltyPriceDecimal DECIMAL(18,2) =
             )
                 THROW 50001, N'تغيرت حالة طلب الإخلاء؛ يرجى تحديث الصفحة وإعادة المحاولة.', 1;
 
+            /* HS_SWAP_EXIT_GUARD_BEGIN */
+            IF @Action = N'HOUSINGEXIT' AND EXISTS
+            (
+                SELECT 1 FROM Housing.HousingSwapDetails d WITH (READCOMMITTEDLOCK)
+                WHERE d.residentInfoID_FK = @ResidentInfoID_BIGINT AND d.IsReleased = 0
+            )
+                THROW 50001,N'المستفيد مرتبط بمعاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_EXIT_GUARD_END */
             DECLARE @ExitOccupancyActionID BIGINT;
             DECLARE @StoredOccupentDate DATE;
             DECLARE @StoredExitDate DATE;

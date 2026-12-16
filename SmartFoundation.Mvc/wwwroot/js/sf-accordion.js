@@ -307,67 +307,6 @@
         };
     }
 
-    // Opt-in: merge operations while preserving every selected source detail.
-    function mergeContextRows(batches, ds, actions) {
-        const fields = ds.multiContextDetailFields;
-        if (!Array.isArray(fields) || !fields.length || new Set(fields).size !== fields.length)
-            throw new Error("Missing multi-context detail fields");
-        const detailFields = ds.detailFields || [];
-        if (fields.some(f => !detailFields.some(d => d.field === f)) || !ds.multiContextAmountField)
-            throw new Error("Invalid multi-context field mapping");
-
-        const commonFields = new Set([
-            ds.idField, ds.titleField, ds.subtitleField, ds.statusField,
-            ds.statusToneField, ds.multiContextAmountField,
-            ...detailFields.filter(d => !fields.includes(d.field)).map(d => d.field)
-        ].filter(Boolean));
-        for (const action of actions || []) {
-            if (action.visibleWhenField) commonFields.add(action.visibleWhenField);
-            Object.values(action.formParamMap || {}).forEach(f => commonFields.add(f));
-        }
-        if (fields.some(f => commonFields.has(f)))
-            throw new Error("A varying field cannot be used as a shared action field");
-
-        const groups = new Map();
-        for (const rows of batches) {
-            const seen = new Set();
-            for (const row of rows) {
-                const rawId = row?.[ds.idField];
-                const id = value(row, ds.idField);
-                if (!id.trim() || (typeof rawId === "number" && !Number.isSafeInteger(rawId)) || seen.has(id))
-                    throw new Error("Duplicate or invalid accordion row identity");
-                seen.add(id);
-                if (!value(row, ds.multiContextAmountField).trim() || fields.some(f => !value(row, f).trim()))
-                    throw new Error("Missing multi-context operation data");
-                let group = groups.get(id);
-                if (!group) {
-                    group = { row, details: [], signatures: new Set() };
-                    groups.set(id, group);
-                } else if ([...commonFields].some(f => value(group.row, f) !== value(row, f))) {
-                    throw new Error("Conflicting data for operation: " + id);
-                }
-                const signature = JSON.stringify(fields.map(f => value(row, f)));
-                if (group.signatures.has(signature)) continue;
-                group.signatures.add(signature);
-                group.details.push({
-                    label: `السجل المرتبط ${group.details.length + 1}`,
-                    value: fields.map(f => `${detailFields.find(d => d.field === f).label || f}: ${value(row, f)}`).join(" | ")
-                });
-            }
-        }
-        const rows = [], items = [];
-        for (const group of groups.values()) {
-            const item = mapRow(group.row, ds);
-            item.amountText = value(group.row, ds.multiContextAmountField);
-            item.details = detailFields.filter(d => !fields.includes(d.field))
-                .map(d => ({ label: d.label || "", value: value(group.row, d.field) || "—" }));
-            item.details.push(...group.details);
-            rows.push(group.row);
-            items.push(item);
-        }
-        return { rows, items };
-    }
-
     async function load(target, context) {
         const root = typeof target === "string" ? document.getElementById(target.replace(/^#/, "")) : target;
         if (!root?.matches?.("[data-sf-accordion]")) return false;
@@ -382,51 +321,32 @@
         showMessage(root, state.config.loadingText || "جاري التحميل...", "loading");
         try {
             if (!ds.pageName || !ds.actionType) throw new Error("ActionType/PageName are required");
-            const multiple = Array.isArray(context);
-            const contexts = multiple ? context : [context];
-            if (multiple && (ds.allowMultipleContexts !== true || contexts.length < 2 || contexts.length > 100))
-                throw new Error("Multiple contexts not allowed");
+            const params = { ...(ds.fixedParameters || {}) };
+            for (const [param, field] of Object.entries(ds.parameterMap || {})) {
+                if (!/^parameter_(0[1-9]|10)$/.test(param)) throw new Error("Invalid parameter name");
+                const v = context?.[field] ?? context?.[param];
+                if (v === null || v === undefined || v === "") throw new Error("Missing context field: " + field);
+                params[param] = v;
+            }
             const token = window.getRequestVerificationToken?.();
             if (!token) throw new Error("Missing antiforgery token");
             const endpoint = new URL(ds.endpoint || "/crud/extradataload", window.location.origin);
             if (endpoint.origin !== window.location.origin) throw new Error("Cross-origin endpoint rejected");
-            const requests = contexts.map(ctx => {
-                const params = { ...(ds.fixedParameters || {}) };
-                for (const [param, field] of Object.entries(ds.parameterMap || {})) {
-                    if (!/^parameter_(0[1-9]|10)$/.test(param)) throw new Error("Invalid parameter name");
-                    const v = ctx?.[field] ?? ctx?.[param];
-                    if (v === null || v === undefined || v === "" || (multiple && typeof v === "number" && !Number.isSafeInteger(v)))
-                        throw new Error("Missing or invalid context field: " + field);
-                    params[param] = v;
-                }
-                return params;
+            const response = await fetch(endpoint.pathname + endpoint.search, {
+                method: "POST", credentials: "same-origin", signal: abort.signal,
+                headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", "RequestVerificationToken": token },
+                body: JSON.stringify({ pageName_: ds.pageName, ActionType: ds.actionType, tableIndex: ds.tableIndex ?? 0, parameters: params })
             });
-            if (multiple && new Set(requests.map(p => JSON.stringify(p))).size !== requests.length)
-                throw new Error("Duplicate request context");
-            const fetchRows = async params => {
-                const response = await fetch(endpoint.pathname + endpoint.search, {
-                    method: "POST", credentials: "same-origin", signal: abort.signal,
-                    headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", "RequestVerificationToken": token },
-                    body: JSON.stringify({ pageName_: ds.pageName, ActionType: ds.actionType, tableIndex: ds.tableIndex ?? 0, parameters: params })
-                });
-                if (!response.ok) throw new Error("HTTP " + response.status);
-                const json = await response.json();
-                if (json?.success !== true || !Array.isArray(json.table?.rows)) throw new Error("Invalid gateway result");
-                return json.table.rows;
-            };
-            const batches = [];
-            // Limit parallel reads; never render a partial result.
-            for (let i = 0; i < requests.length; i += 4) {
-                if (abort.signal.aborted || state.requestId !== requestId) return false;
-                batches.push(...await Promise.all(requests.slice(i, i + 4).map(fetchRows)));
-            }
+            if (!response.ok) throw new Error("HTTP " + response.status);
+            const json = await response.json();
+            if (json?.success !== true || !Array.isArray(json.table?.rows)) throw new Error("Invalid gateway result");
             if (abort.signal.aborted || state.requestId !== requestId) return false;
-            const { rows, items } = multiple
-                ? mergeContextRows(batches, ds, state.config.actions)
-                : { rows: batches[0], items: batches[0].map(row => mapRow(row, ds)) };
+            const rows = json.table.rows;
+            const items = rows.map(row => mapRow(row, ds));
             const ids = items.map(item => String(item.id || ""));
-            if (ids.some(x => !x) || new Set(ids).size !== ids.length)
+            if (ids.some(x => !x) || new Set(ids).size !== ids.length) {
                 throw new Error("Duplicate or missing accordion row identity");
+            }
             render(root, items, rows);
             showMessage(root, "");
             root.dispatchEvent(new CustomEvent("sf-accordion:loaded", {
@@ -435,7 +355,6 @@
             return true;
         } catch (error) {
             if (abort.signal.aborted || state.requestId !== requestId) return false;
-            abort.abort();
             showMessage(root, "تعذر تحميل البيانات، يرجى إعادة المحاولة", "error");
             root.dispatchEvent(new CustomEvent("sf-accordion:error", {
                 bubbles: true, detail: { id: root.id, message: String(error?.message || error) }
@@ -443,62 +362,6 @@
             return false;
         }
     }
-
-    // async function load(target, context) {
-    //     const root = typeof target === "string" ? document.getElementById(target.replace(/^#/, "")) : target;
-    //     if (!root?.matches?.("[data-sf-accordion]")) return false;
-    //     const state = init(root), ds = state.config.dataSource;
-    //     if (!ds) return false;
-    //     state.abort?.abort();
-    //     const abort = new AbortController();
-    //     state.abort = abort;
-    //     const requestId = ++state.requestId;
-    //     resetNavigation(state);
-    //     render(root, []);
-    //     showMessage(root, state.config.loadingText || "جاري التحميل...", "loading");
-    //     try {
-    //         if (!ds.pageName || !ds.actionType) throw new Error("ActionType/PageName are required");
-    //         const params = { ...(ds.fixedParameters || {}) };
-    //         for (const [param, field] of Object.entries(ds.parameterMap || {})) {
-    //             if (!/^parameter_(0[1-9]|10)$/.test(param)) throw new Error("Invalid parameter name");
-    //             const v = context?.[field] ?? context?.[param];
-    //             if (v === null || v === undefined || v === "") throw new Error("Missing context field: " + field);
-    //             params[param] = v;
-    //         }
-    //         const token = window.getRequestVerificationToken?.();
-    //         if (!token) throw new Error("Missing antiforgery token");
-    //         const endpoint = new URL(ds.endpoint || "/crud/extradataload", window.location.origin);
-    //         if (endpoint.origin !== window.location.origin) throw new Error("Cross-origin endpoint rejected");
-    //         const response = await fetch(endpoint.pathname + endpoint.search, {
-    //             method: "POST", credentials: "same-origin", signal: abort.signal,
-    //             headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest", "RequestVerificationToken": token },
-    //             body: JSON.stringify({ pageName_: ds.pageName, ActionType: ds.actionType, tableIndex: ds.tableIndex ?? 0, parameters: params })
-    //         });
-    //         if (!response.ok) throw new Error("HTTP " + response.status);
-    //         const json = await response.json();
-    //         if (json?.success !== true || !Array.isArray(json.table?.rows)) throw new Error("Invalid gateway result");
-    //         if (abort.signal.aborted || state.requestId !== requestId) return false;
-    //         const rows = json.table.rows;
-    //         const items = rows.map(row => mapRow(row, ds));
-    //         const ids = items.map(item => String(item.id || ""));
-    //         if (ids.some(x => !x) || new Set(ids).size !== ids.length) {
-    //             throw new Error("Duplicate or missing accordion row identity");
-    //         }
-    //         render(root, items, rows);
-    //         showMessage(root, "");
-    //         root.dispatchEvent(new CustomEvent("sf-accordion:loaded", {
-    //             bubbles: true, detail: { id: root.id, count: rows.length }
-    //         }));
-    //         return true;
-    //     } catch (error) {
-    //         if (abort.signal.aborted || state.requestId !== requestId) return false;
-    //         showMessage(root, "تعذر تحميل البيانات، يرجى إعادة المحاولة", "error");
-    //         root.dispatchEvent(new CustomEvent("sf-accordion:error", {
-    //             bubbles: true, detail: { id: root.id, message: String(error?.message || error) }
-    //         }));
-    //         return false;
-    //     }
-    // }
 
 
     // Form mode is a presentation feature. Its form remains the EXISTING

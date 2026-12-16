@@ -1,4 +1,4 @@
-CREATE   PROCEDURE [dbo].[UsersSP] 
+﻿CREATE   PROCEDURE [dbo].[UsersSP] 
 (
       @Action                                NVARCHAR(200)
     , @usersID                               NVARCHAR(200)   = NULL
@@ -31,6 +31,7 @@ CREATE   PROCEDURE [dbo].[UsersSP]
     , @idaraID_FK                            NVARCHAR(10)    = NULL
     , @entryData                             NVARCHAR(20)    = NULL
     , @hostName                              NVARCHAR(200)   = NULL
+	, @ShowFullDashboard NVARCHAR(10) = NULL
 )
 
 
@@ -74,6 +75,209 @@ SET @dateOfBirth_DT         = TRY_CONVERT(date, @dateOfBirth, 23);
         BEGIN
             ;THROW 50001, N'العملية مطلوبة', 1;
         END
+
+		----------------------------------------------------------------
+        -- UPDATEHOUSINGDASHBOARDSCOPE
+        ----------------------------------------------------------------
+
+		IF @Action = N'UPDATEHOUSINGDASHBOARDSCOPE'
+BEGIN
+    DECLARE @ScopeTargetID BIGINT =
+        TRY_CONVERT(BIGINT, @usersID);
+
+    DECLARE @ScopeNewValue BIT;
+    DECLARE @ScopeOldValue BIT;
+    DECLARE @ScopeDetailsID BIGINT;
+    DECLARE @ScopeNewDetailsID BIGINT;
+    DECLARE @ScopeChangedAt DATETIME;
+    DECLARE @ScopeLockedUserID BIGINT;
+
+    -- التحقق من صلاحية منفذ العملية
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM dbo.V_GetListUserPermission v
+        WHERE v.userID = TRY_CONVERT(BIGINT, @entryData)
+          AND v.menuName_E = N'Users'
+          AND v.permissionTypeName_E =
+              N'UPDATEHOUSINGDASHBOARDSCOPE'
+    )
+    BEGIN
+        ;THROW 50001,
+            N'عفوا لاتملك صلاحية تعديل نطاق الشاشة التفاعلية', 1;
+    END;
+
+    -- التحقق من القيمة المدخلة
+    IF @ShowFullDashboard IS NULL
+       OR @ShowFullDashboard NOT IN (N'0', N'1')
+    BEGIN
+        ;THROW 50001, N'نطاق العرض غير صحيح', 1;
+    END;
+
+    SET @ScopeNewValue = CONVERT(BIT, @ShowFullDashboard);
+
+    IF NULLIF(LTRIM(RTRIM(@userNote)), N'') IS NULL
+    BEGIN
+        ;THROW 50001, N'سبب تغيير نطاق العرض مطلوب', 1;
+    END;
+
+    -- قفل سجل المستخدم أولاً لمزامنة التعديل مع UPDATEUSERS
+    SELECT @ScopeLockedUserID = u.usersID
+    FROM dbo.Users u WITH (UPDLOCK, HOLDLOCK)
+    WHERE u.usersID = @ScopeTargetID
+      AND u.usersActive = 1;
+
+    IF @ScopeLockedUserID IS NULL
+    BEGIN
+        ;THROW 50001, N'المستخدم غير موجود أو غير نشط', 1;
+    END;
+
+    -- التحقق من المستخدم المستهدف
+    SELECT
+        @ScopeDetailsID = ud.usersDetailsID,
+        @ScopeOldValue = ISNULL(ud.ShowFullDashboard, 0)
+    FROM dbo.UsersDetails ud WITH (UPDLOCK, HOLDLOCK)
+    INNER JOIN dbo.Users u
+        ON u.usersID = ud.usersID_FK
+    WHERE ud.usersID_FK = @ScopeTargetID
+      AND ud.userActive = 1
+      AND u.usersActive = 1;
+
+    IF @ScopeDetailsID IS NULL
+    BEGIN
+        ;THROW 50001, N'المستخدم غير موجود أو غير نشط', 1;
+    END;
+
+    -- منع تجاوز نطاق إدارة منفذ العملية
+    IF NOT EXISTS
+    (
+        SELECT 1
+        FROM dbo.UsersDetails actor
+        INNER JOIN dbo.Users u
+            ON u.usersID = actor.usersID_FK
+        INNER JOIN dbo.UsersDetails target
+            ON target.usersDetailsID = @ScopeDetailsID
+        WHERE actor.usersID_FK =
+              TRY_CONVERT(BIGINT, @entryData)
+          AND actor.userActive = 1
+          AND u.usersActive = 1
+          AND actor.IdaraID = @IdaraID_INT
+          AND
+          (
+              actor.usersAuthTypeID_FK = 1
+              OR actor.IdaraID = target.IdaraID
+          )
+    )
+    BEGIN
+        ;THROW 50001, N'غير مصرح بتعديل نطاق هذا المستخدم', 1;
+    END;
+
+    IF @ScopeOldValue = @ScopeNewValue
+    BEGIN
+        IF @tc = 0
+            COMMIT TRANSACTION;
+
+        SELECT 1 AS IsSuccessful,
+               N'نطاق العرض مطابق للقيمة الحالية' AS Message_;
+        RETURN;
+    END;
+
+    -- إغلاق السجل الحالي مع الاحتفاظ بقيمة النطاق التاريخية
+    SET @ScopeChangedAt = GETDATE();
+
+    UPDATE dbo.UsersDetails
+    SET userActive = 0,
+        UDendDate = @ScopeChangedAt,
+        canceldBy = @entryData,
+        canceldWhy = @userNote
+    WHERE usersDetailsID = @ScopeDetailsID
+      AND userActive = 1;
+
+    IF @@ROWCOUNT <> 1
+    BEGIN
+        ;THROW 50002, N'تعذر إغلاق سجل تفاصيل المستخدم السابق', 1;
+    END;
+
+    -- نسخ جميع بيانات التفاصيل، وتغيير النطاق وبيانات إنشاء السجل فقط
+    INSERT INTO dbo.UsersDetails
+    (
+          usersID_FK, GeneralNo, userTypeID_FK
+        , firstName_A, secondName_A, thirdName_A, forthName_A, lastName_A
+        , firstName_E, secondName_E, thirdName_E, forthName_E, lastName_E
+        , nationalIDIssueDate, nationalIDExpiryDate, nationalIDIssuePlaceCityID_FK
+        , dateOfBirth, birthPlaceCityID_FK, genderID_FK, nationalityID_FK
+        , religionID_FK, bloodID_FK, maritalStatusID_FK, educationID_FK
+        , userActive, userNote, usersAuthTypeID_FK, UDendDate
+        , canceldBy, canceldWhy, ShowFullDashboard, IdaraID
+        , entryDate, entryData, hostName
+    )
+    SELECT
+          src.usersID_FK, src.GeneralNo, src.userTypeID_FK
+        , src.firstName_A, src.secondName_A, src.thirdName_A, src.forthName_A, src.lastName_A
+        , src.firstName_E, src.secondName_E, src.thirdName_E, src.forthName_E, src.lastName_E
+        , src.nationalIDIssueDate, src.nationalIDExpiryDate, src.nationalIDIssuePlaceCityID_FK
+        , src.dateOfBirth, src.birthPlaceCityID_FK, src.genderID_FK, src.nationalityID_FK
+        , src.religionID_FK, src.bloodID_FK, src.maritalStatusID_FK, src.educationID_FK
+        , 1, src.userNote, src.usersAuthTypeID_FK, NULL
+        , NULL, NULL, @ScopeNewValue, src.IdaraID
+        , @ScopeChangedAt, @entryData, @hostName
+    FROM dbo.UsersDetails src
+    WHERE src.usersDetailsID = @ScopeDetailsID
+      AND src.userActive = 0;
+
+    IF @@ROWCOUNT <> 1
+    BEGIN
+        ;THROW 50002, N'تعذر إنشاء سجل تفاصيل المستخدم الجديد', 1;
+    END;
+
+    SET @ScopeNewDetailsID = CONVERT(BIGINT, SCOPE_IDENTITY());
+
+    IF @ScopeNewDetailsID IS NULL OR @ScopeNewDetailsID <= 0
+    BEGIN
+        ;THROW 50002, N'تعذر تحديد معرف سجل التفاصيل الجديد', 1;
+    END;
+
+    -- تسجيل القيمة السابقة والجديدة
+    SET @Note =
+    (
+        SELECT
+            @ScopeTargetID AS usersID,
+            @ScopeDetailsID AS OldUsersDetailsID,
+            @ScopeNewDetailsID AS NewUsersDetailsID,
+            @ScopeOldValue AS OldShowFullDashboard,
+            @ScopeNewValue AS NewShowFullDashboard,
+            @userNote AS ChangeReason,
+            @hostName AS HostName
+        FOR JSON PATH, WITHOUT_ARRAY_WRAPPER
+    );
+
+    INSERT INTO dbo.AuditLog
+    (
+        TableName,
+        ActionType,
+        RecordID,
+        PerformedBy,
+        Notes
+    )
+    VALUES
+    (
+        N'[dbo].[UsersDetails]',
+        N'UPDATEHOUSINGDASHBOARDSCOPE',
+        @ScopeNewDetailsID,
+        @entryData,
+        @Note
+    );
+
+    IF @tc = 0
+        COMMIT TRANSACTION;
+
+    SELECT 1 AS IsSuccessful,
+           N'تم تحديث نطاق الشاشة التفاعلية بنجاح'
+           AS Message_;
+
+    RETURN;
+END;
+
         ----------------------------------------------------------------
         -- INSERTUSER
         ----------------------------------------------------------------
@@ -673,6 +877,14 @@ END
 
 
             
+            DECLARE @PreservedShowFullDashboard BIT = 0;
+
+            SELECT @PreservedShowFullDashboard =
+                   ISNULL(ud.ShowFullDashboard, 0)
+            FROM dbo.UsersDetails ud WITH (UPDLOCK, HOLDLOCK)
+            WHERE ud.usersID_FK = @usersID
+              AND ud.userActive = 1;
+
             UPDATE  dbo.UsersDetails SET 
             
                   userActive = 0,canceldBy = cast(@entryData as nvarchar(50)),UDendDate=GETDATE(),userNote =  N' سبب اخر تعديل : ' +@userNote
@@ -713,6 +925,7 @@ END
                 ,[IdaraID]
                 ,[entryData]
                 ,hostName
+                ,[ShowFullDashboard]
             )
             VALUES
             (
@@ -742,6 +955,7 @@ END
                 , @IdaraID
                 , @entryData
                 , @hostName
+                , @PreservedShowFullDashboard
             );
 
              

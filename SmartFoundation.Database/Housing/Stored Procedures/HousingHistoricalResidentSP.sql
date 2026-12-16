@@ -1,9 +1,4 @@
-﻿/* Historical page SP, cloned from the exact live HousingResidentSP pasted on 2026-11-10.
-   Transaction is handled only by dbo.Masters_CRUD.
-   Action types: HISTORICALRESIDENTSTART, HISTORICALRESIDENTCUSTODY,
-   HISTORICALRESIDENTFINALIZE, HISTORICALRESIDENTCANCEL.
-   Prerequisite: 00_Prerequisites.sql. No changes to the regular procedure here. */
-CREATE   PROCEDURE [Housing].[HousingHistoricalResidentSP] 
+﻿CREATE   PROCEDURE [Housing].[HousingHistoricalResidentSP] 
 (
       @Action                               NVARCHAR(200)
     , @ActionID                             BIGINT          = NULL
@@ -242,6 +237,12 @@ BEGIN
                 @Resource = @HistResidentLockName,
                 @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;
             IF @HistLockResult < 0 THROW 50001, N'المستفيد قيد المعالجة؛ يرجى إعادة المحاولة.', 1;
+
+            /* HS_SWAP_HISTORICAL_BEGIN */
+            IF EXISTS(SELECT 1 FROM Housing.HousingSwapBuildingReservation WITH (READCOMMITTEDLOCK) WHERE buildingDetailsID_FK=@HistBuildingID AND IsReleased=0)
+                THROW 50001,N'المنزل محجوز ضمن معاملة تبديل سكن نشطة.',1;
+            /* HS_SWAP_HISTORICAL_END */
+
 
             -- Lock the selected root as well; never trust the form's displayed attributes.
             IF NOT EXISTS
