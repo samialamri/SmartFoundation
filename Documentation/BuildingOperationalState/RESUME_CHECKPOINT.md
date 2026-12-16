@@ -65,3 +65,6 @@ NEXT_BATCH: تنفيذ P0_02C_CandidateA_Isolated_Benchmark.sql على نسخة 
 
 ## Candidate A result checkpoint
 PASS_CURRENT_SNAPSHOT reported: 2660/2660 rows, zero schema differences, duplicate keys and bidirectional differences; BENCHMARK_COMPLETE. DatabaseName=DATACORE, isolation not verified and inconsistent with intended guard; do not rerun on production. NEXT: inspect existing Messages and Actual SQLPLAN for both baseline and candidate, establish test environment and actual executed script if necessary. Performance PENDING, scalability PENDING, no deployment approval. See section 18.
+
+## Candidate A performance checkpoint
+Reported current-snapshot equivalence PASS; execution elapsed 2489 -> 815 ms, CPU 2422 -> 812 ms, logical reads 528816 -> 408351. Actual SQLPLAN inspected; main expensive access eliminated, confirmation access remains (101866 rows / 53 executions). Candidate A PERFORMANCE PASS for current sample only. Isolation unverified (DATACORE); no further tests on production. NEXT: isolated Candidate B exact-PK confirmation lookup test, compare A and original, then scale and regression. No deployment approval. See section 19.
