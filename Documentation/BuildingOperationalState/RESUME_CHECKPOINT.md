@@ -77,3 +77,6 @@ A/B both PASS_CURRENT_SNAPSHOT (2660 each, zero differences). Original/A/B execu
 
 ## Candidate C checkpoint
 P0_02E_CandidateC_Isolated_Benchmark.sql prepared locally, not executed. B plan node 270: 2660 executions and 21402 reads; candidate removes repeated LastOp join by carrying existing Decision operation fields, preserving release rules and external schema. Compare original/B/C with exact equivalence and actual plans. Strict isolated TEST guard remains mandatory. No production changes, no approval, scalability pending. See section 22.
+
+## Candidate C result checkpoint
+B/C equivalence PASS_CURRENT_SNAPSHOT; 2660 rows each, zero differences. Original/B/C CPU 2516/781/703 ms, elapsed 2561/772/963 ms, reads 530792/405596/344634. Actual plan CPU 2464/720/638 ms; 307/310/289 operators; repeated spools seven -> six. C best observed resource efficiency, wall-time superiority vs B not established. Next investigate redundant final EligibleBuildings join (Candidate D); isolated restored test only. Isolation unverified, no deployment approval, scale/regression pending. Section 23.
