@@ -9,7 +9,7 @@
 | LAST_COMPLETED_BATCH | P0-02A — Static analysis + Live Manifest |
 | LAST_RESULT | PASS: 16/16 live definitions available; 4/4 recovered hashes match; 16 active handover rules; source parity not established |
 | P0-01 | Initial inventory received; core extraction recovered; detailed discovery still open |
-| NEXT_BATCH | P0-02B-OFFLINE — classify existing inventory and organization source |
+| NEXT_BATCH | P0-02B-COVERAGE — expand dependency and writer coverage offline |
 | ARCHITECTURE_DECISION | NOT APPROVED |
 | PRODUCTION_CHANGES | NONE within this reengineering task |
 | CLOSED_PHASES | 0/8 |
@@ -43,3 +43,9 @@ P0-02B and P0-02B1 superseded; do not rerun. Cancellation requested, not confirm
 
 ## نقطة الاستئناف الجديدة
 P0-02B-OFFLINE: تم تحليل 177 مرشحا من تقرير P0-01 (110 إجراءات مخزنة)، 54 مرشح كتابة أولي غير مؤرخ بعد تصفية إشارات MentionsAction وMentionsDMLKeyword. لا تعتبر هذه القائمة نهائية. راجع القسم 12 في السجل التفصيلي: اكتشفت أدلة كتابة إضافية من نسخة المنظمة في مسارات الإمهال والانتظار والترحيل ومزامنة التخصيص. أكمل التصنيف خارج SQL Server؛ لا جرد حي شامل، ولا إعادة PASS السابق. تحقق حي محدود فقط عند الحاجة.
+
+## تحديث P0-02B-OFFLINE
+FIRST-PASS COMPLETE: تم المرور الأولي على 54 مرشحا غير مؤرخ (29 Housing، 23 MoveData، 2 dbo) عبر الدفعات السابقة والحالية. ليست شهادة حصر كامل. P0-02B = IN PROGRESS. راجع القسم 13 في DETAILED_DOCUMENTATION.md (commit 55d92b87).
+- أدلة جديدة: كتابة الحالة في FinancialAuditForExtendAndEvictionsSP وMeterReadForOccubentAndExitSP وHousingHistoricalResidentSP وWaitingListByResidentSP، وكتابة بيانات الأهلية في إجراءات المباني والجداول المرجعية؛ Reset يحذف جداول الحالة، وMigrateAll منسق.
+- NEXT: P0-02B-COVERAGE: مراجعة المرشحين خارج مجموعة الـ54؛ توسيع الاعتماد إلى مصادر الفيو الفعلية والجداول المرجعية ومسارات الأهلية؛ تتبع الاستدعاءات والأسماء المستعارة وDynamic SQL وgateways والكتابة الخارجية. راجع بقية 56 إجراء من أصل 110 (تشمل النسخة المؤرخة المستبعدة)، ولا تفترض أن غير المرشح النصي لا يكتب الحالة.
+- لا جرد حي شامل، ولا استعلامات على DATACORE في هذه الدفعة. التحقق الحي المؤثر لاحقا فقط. لا تعديل في المنظمة أو SQL. لا انتقال إلى Phase 1.
