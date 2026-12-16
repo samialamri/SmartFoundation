@@ -89,3 +89,6 @@ C/D equivalence PASS_CURRENT_SNAPSHOT (2660 each, zero differences). Baseline/C/
 
 ## Candidate E checkpoint
 P0_02G_CandidateE_Isolated_Benchmark.sql prepared locally. E replaces LastOp/LastGrace CTE joins with two correlated OUTER APPLY TOP(1) in Decision, preserving predicates/tie-breaks; Housing2 and recursive paths unchanged. FROM EligibleBuildings 4 -> 2 text references. Compare original/D/E on isolated restored TEST database only; SQL runtime pending. D best observed resource efficiency until E measured. No deployment approval. Section 26.
+
+## Candidate E result checkpoint
+Fixed E restores p.BuildingID and p.IdaraID after Msg 207. D/E PASS_CURRENT_SNAPSHOT (2660 rows each, zero differences). Baseline/D/E CPU 2531/640/422 ms, elapsed 2610/658/693 ms, reads 530792/312943/264320; actual plan CPU 2500/606/381 ms, RelOps 307/270/239. Six repeated spools remain. E best resource-efficiency candidate; next investigate fallback/spool paths for F. Isolation unverified; no repeat on production, no deployment approval; scale/regression pending. Section 27.
