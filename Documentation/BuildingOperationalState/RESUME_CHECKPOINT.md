@@ -83,3 +83,6 @@ B/C equivalence PASS_CURRENT_SNAPSHOT; 2660 rows each, zero differences. Origina
 
 ## Candidate D checkpoint
 P0_02F_CandidateD_Isolated_Benchmark.sql prepared locally from C. D carries eligible building columns through Decision and removes redundant final eligibility join. Text references 5 -> 4; physical benefit unverified. Original/C/D equivalence and performance comparison, strict isolated TEST guard retained. SQL execution pending. No live changes or deployment approval. Section 24.
+
+## Candidate D result checkpoint
+C/D equivalence PASS_CURRENT_SNAPSHOT (2660 each, zero differences). Baseline/C/D CPU 2437/672/609 ms; elapsed 2492/688/896 ms; reads 530792/344634/312943; actual plan CPU 2387/634/586 ms, RelOps 307/289/270, spill warnings 1/2/1. Six recurring spools remain; D best observed resource efficiency, not proven faster than C across repeated wall-time tests. NEXT: investigate remaining spool subtrees and potential consolidation of latest-action paths for Candidate E, only isolated restored test DB. Isolation unverified; no deployment approval; scalability/regression pending. Section 25.
