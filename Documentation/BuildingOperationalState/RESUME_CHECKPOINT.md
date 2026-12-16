@@ -59,3 +59,6 @@ NEXT: حل تصنيف 28 DynamicHint من المصدر، حصر alias DML وال
 
 ## Actual plan checkpoint — 2026-12-16
 Current production view is final V7-derived baseline; no repeat V1–V7. Actual plan received and analyzed: 2660 rows, 306 operators, 2394 ms plan CPU/elapsed. Node 241 in OperationalFlow anchor: 1736 ms CPU, 4745418 rows read, 1922 executions, 1919 rows output, 124930 logical reads. Node 245 eventually restricts to 53 recorded allocations. Next: design minimal equivalent anchor access-path candidate in isolated restored database, compare all output columns and multiplicity exactly, then benchmark actual plan. No live changes, no new index approved, no raw plan in public repo. See section 16. P0 remains open.
+
+## P0-02C — Candidate A
+NEXT_BATCH: تنفيذ P0_02C_CandidateA_Isolated_Benchmark.sql على نسخة DATACORE...TEST... معزولة ومصرح بها فقط. الملف محلي وليس منشورا في المستودع العام. Candidate A يختبر FORCESEEK على PK_BuildingAction للاسم المستعار a في OperationalFlow، دون تعديل منطق الفيو. لا تنفيذ على LIVE ولا تغيير دائم. بصمة المرجع مثبتة؛ المقارنة الثنائية لجميع الأعمدة وتفرد المفتاح وmetadata وقياس الأداء مضمّنة. الحالة PREPARED / TEST PENDING؛ لا نتائج اختبار بعد. راجع القسم 17.
