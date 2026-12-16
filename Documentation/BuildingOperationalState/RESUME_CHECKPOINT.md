@@ -68,3 +68,6 @@ PASS_CURRENT_SNAPSHOT reported: 2660/2660 rows, zero schema differences, duplica
 
 ## Candidate A performance checkpoint
 Reported current-snapshot equivalence PASS; execution elapsed 2489 -> 815 ms, CPU 2422 -> 812 ms, logical reads 528816 -> 408351. Actual SQLPLAN inspected; main expensive access eliminated, confirmation access remains (101866 rows / 53 executions). Candidate A PERFORMANCE PASS for current sample only. Isolation unverified (DATACORE); no further tests on production. NEXT: isolated Candidate B exact-PK confirmation lookup test, compare A and original, then scale and regression. No deployment approval. See section 19.
+
+## Candidate B checkpoint
+NEXT: P0_02D_CandidateB_Isolated_Benchmark.sql prepared locally, not executed. Original/A/B comparison; B adds exact PK seek hint on confirmation LEFT JOIN only. Strict isolated database guard retained. Do not bypass. Collect Messages, equivalence report and actual SQLPLAN on approved isolated restored test database. Keep A as best observed candidate until B proves incremental benefit. See section 20. No permanent changes or deployment approval.
