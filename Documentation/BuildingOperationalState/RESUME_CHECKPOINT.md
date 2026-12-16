@@ -80,3 +80,6 @@ P0_02E_CandidateC_Isolated_Benchmark.sql prepared locally, not executed. B plan 
 
 ## Candidate C result checkpoint
 B/C equivalence PASS_CURRENT_SNAPSHOT; 2660 rows each, zero differences. Original/B/C CPU 2516/781/703 ms, elapsed 2561/772/963 ms, reads 530792/405596/344634. Actual plan CPU 2464/720/638 ms; 307/310/289 operators; repeated spools seven -> six. C best observed resource efficiency, wall-time superiority vs B not established. Next investigate redundant final EligibleBuildings join (Candidate D); isolated restored test only. Isolation unverified, no deployment approval, scale/regression pending. Section 23.
+
+## Candidate D checkpoint
+P0_02F_CandidateD_Isolated_Benchmark.sql prepared locally from C. D carries eligible building columns through Decision and removes redundant final eligibility join. Text references 5 -> 4; physical benefit unverified. Original/C/D equivalence and performance comparison, strict isolated TEST guard retained. SQL execution pending. No live changes or deployment approval. Section 24.
