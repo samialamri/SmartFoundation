@@ -9,7 +9,7 @@
 | LAST_COMPLETED_BATCH | P0-01A — Definition Recovery |
 | LAST_RESULT | PASS: 4/4 modules, 580/580 HEX chunks, SHA-256 matched for all |
 | P0-01 | Initial inventory received; core extraction recovered; detailed discovery still open |
-| NEXT_BATCH | P0-02 — Analyze recovered definitions and operational read/write paths |
+| NEXT_BATCH | P0-02A-LIVE manifest (pending) / P0-02B writer and gateway inventory |
 | ARCHITECTURE_DECISION | NOT APPROVED |
 | PRODUCTION_CHANGES | NONE within this reengineering task |
 | CLOSED_PHASES | 0/8 |
@@ -18,7 +18,7 @@
 - [السجل التفصيلي](DETAILED_DOCUMENTATION.md).
 - مستودع المنظمة المرجعي للقراءة فقط: https://github.com/ProgrammingSectionKFMC/SmartFoundation (main).
 - مستودع التوثيق فقط: samialamri/SmartFoundation / main / Documentation/BuildingOperationalState. المستودع Public؛ لا ترفع ملفات نتائج SQL الخام أو بيانات شخصية أو أسرارا أو نسخ التعريفات الحية.
-- DATACORE الحية مرجع تعريفات SQL عند الاختلاف؛ KFMC لا يعدل.
+- DATACORE الحية مرجع تعريفات SQL عند الاختلاف؛ عند غيابها استخدم SQL Project في مستودع المنظمة للقراءة فقط، وميز SOURCE_SNAPSHOT عن LIVE. KFMC لا يعدل.
 - لا تعديل للـView أو SP أو الجداول أو الفهارس أو C# أو SQL Project أو مستودع المنظمة دون إذن مستقل. لا تنشئ BuildingOperationalState الآن.
 
 ## الأدلة المتاحة لدى المستخدم
@@ -28,10 +28,12 @@
 - ملفات الأدلة الأصلية ليست محفوظة في GitHub؛ عند عدم توفرها في محادثة لاحقة اطلب الملف الأصلي ولا تدّع تحليله.
 
 ## الخطوة التالية بالتحديد
-1. تحليل التعريفات الأربعة المستعادة وتوثيق مصادر الحالة وقواعد الأولوية والاستثناءات ومخرجات التوافق.
+1. تم تحليل التعريفات الأربعة المستعادة وفحص 9 SPs من نسخة المنظمة مبدئيا. راجع تحديث P0-02A في السجل التفصيلي. التالي: استلام P0_02A_Live_Manifest_Results.rpt عند توفر الحية، أو الاستمرار من نسخة المنظمة دون إغلاق التحقق الحي.
 2. تجهيز دفعة P0-02 للقراءة فقط لاستخراج تعريفات الإجراءات التشغيلية المطلوبة ومسارات الكتابة والتبعيات غير المباشرة، بالاستناد إلى الجرد السابق دون تكراره.
 3. فحص مسارات التخصيص والتسكين والإخلاء والتبديل والصيانة والترحيل والمالية المتأثرة، مع تمييز المؤكد من الافتراض.
 4. لا تنتقل إلى Phase 1 حتى اكتمال P0-03 وP0-04 واعتماد baseline.
 5. بعد كل دفعة أو قرار حدّث السجل التفصيلي ثم هذا الملف، وتحقق من الحفظ على GitHub. لا تغيير في مستودع المنظمة.
 
 كل استعلام تشخيصي يسبق بعبارة: «قراءة فقط ولا يغير شيء».
+
+P0-02 = IN PROGRESS. P0-02A static analysis completed; live manifest not executed. DISC-01..08 open; no confirmed data defect or architecture approval.
