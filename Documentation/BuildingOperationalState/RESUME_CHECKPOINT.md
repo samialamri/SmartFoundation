@@ -92,3 +92,6 @@ P0_02G_CandidateE_Isolated_Benchmark.sql prepared locally. E replaces LastOp/Las
 
 ## Candidate E result checkpoint
 Fixed E restores p.BuildingID and p.IdaraID after Msg 207. D/E PASS_CURRENT_SNAPSHOT (2660 rows each, zero differences). Baseline/D/E CPU 2531/640/422 ms, elapsed 2610/658/693 ms, reads 530792/312943/264320; actual plan CPU 2500/606/381 ms, RelOps 307/270/239. Six repeated spools remain. E best resource-efficiency candidate; next investigate fallback/spool paths for F. Isolation unverified; no repeat on production, no deployment approval; scale/regression pending. Section 27.
+
+## Candidate F checkpoint
+P0_02H_CandidateF_Isolated_Benchmark.sql prepared locally from corrected E. Moves existing allocation LEFT JOIN before fbRaw and adds allocation-is-null gate to fbRaw; all existing conditions and final COALESCE retained. Original/E/F exact comparison, strict isolated TEST guard. Runtime and benefit pending; reject any difference. E best observed candidate. Full regression and scale pending; no deployment approval. Section 28.
