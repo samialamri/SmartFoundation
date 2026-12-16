@@ -98,3 +98,6 @@ P0_02H_CandidateF_Isolated_Benchmark.sql prepared locally from corrected E. Move
 
 ## Candidate F result checkpoint
 E/F equivalence PASS_CURRENT_SNAPSHOT; original/E/F CPU 2454/438/453 ms, elapsed 2509/425/715 ms, reads 530794/264322/264376. Actual plan CPU 2404/378/398 ms, 307/239/239 operators. F no incremental benefit; retain corrected E as provisional preferred candidate, exclude F. NEXT: isolated consumer-shape/edge-case regression and scale testing of E, optional offline spool investigation. No production changes or deployment approval; isolation unverified. Section 29.
+
+## GOV-008 — optimization freeze
+User directs satisfactory improvement over excessive rewrites. Freeze corrected E as final validation candidate; reject F and stop new optimization candidates for now. NEXT isolated safety/regression, consumer shapes and realistic scale qualification only. Resume optimization only for demonstrated material issues with user agreement. Current snapshot equivalence PASS, scale and deployment PENDING; no production modifications authorized. Section 30.
