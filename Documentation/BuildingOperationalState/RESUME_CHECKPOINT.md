@@ -6,10 +6,10 @@
 | PROJECT | SmartFoundation / Building Operational State Reengineering |
 | CURRENT_PHASE | Phase 0 — Discovery & Baseline |
 | PHASE_STATUS | IN PROGRESS |
-| LAST_COMPLETED_BATCH | P0-02A — Static analysis + Live Manifest |
-| LAST_RESULT | PASS: 16/16 live definitions available; 4/4 recovered hashes match; 16 active handover rules; source parity not established |
+| LAST_COMPLETED_BATCH | P0-02B1 — Live inventory result received and reconciled offline |
+| LAST_RESULT | PASS (output only): 179 candidates, 295 unique edges, 10/10 targets, 0 missing definitions; performance unacceptable; coverage open |
 | P0-01 | Initial inventory received; core extraction recovered; detailed discovery still open |
-| NEXT_BATCH | P0-02B-COVERAGE — expand dependency and writer coverage offline |
+| NEXT_BATCH | P0-02B-COVERAGE — resolve 28 DynamicHint candidates and remaining indirect paths offline |
 | ARCHITECTURE_DECISION | NOT APPROVED |
 | PRODUCTION_CHANGES | NONE within this reengineering task |
 | CLOSED_PHASES | 0/8 |
@@ -39,7 +39,7 @@
 P0-02 = IN PROGRESS. P0-02A static analysis and live manifest completed; P0-02B/P0-02B1 attempted, expensive; offline classification in progress. DISC-01..08 open; no confirmed data defect or architecture approval.
 
 GOV-006: عند الانتقال للعمل من نسخة مستعادة مصرح بها، سجل وقت النسخة والاستعادة وميز RESTORED_SNAPSHOT عن LIVE وعن SOURCE_SNAPSHOT. لا نقل أو نشر بيانات جهة العمل دون تصريح. لا حفظ backup أو raw SQL outputs في المستودع العام.
-P0-02B and P0-02B1 superseded; do not rerun. Cancellation requested, not confirmed. Do not repeat manifest or core HEX recovery unless definitions change.
+P0-02B/P0-02B1 live scan method superseded; P0-02B1 result received complete; do not rerun. No need to cancel completed execution. Do not repeat manifest or core HEX recovery unless definitions change.
 
 ## نقطة الاستئناف الجديدة
 P0-02B-OFFLINE: تم تحليل 177 مرشحا من تقرير P0-01 (110 إجراءات مخزنة)، 54 مرشح كتابة أولي غير مؤرخ بعد تصفية إشارات MentionsAction وMentionsDMLKeyword. لا تعتبر هذه القائمة نهائية. راجع القسم 12 في السجل التفصيلي: اكتشفت أدلة كتابة إضافية من نسخة المنظمة في مسارات الإمهال والانتظار والترحيل ومزامنة التخصيص. أكمل التصنيف خارج SQL Server؛ لا جرد حي شامل، ولا إعادة PASS السابق. تحقق حي محدود فقط عند الحاجة.
@@ -49,3 +49,7 @@ FIRST-PASS COMPLETE: تم المرور الأولي على 54 مرشحا غير 
 - أدلة جديدة: كتابة الحالة في FinancialAuditForExtendAndEvictionsSP وMeterReadForOccubentAndExitSP وHousingHistoricalResidentSP وWaitingListByResidentSP، وكتابة بيانات الأهلية في إجراءات المباني والجداول المرجعية؛ Reset يحذف جداول الحالة، وMigrateAll منسق.
 - NEXT: P0-02B-COVERAGE: مراجعة المرشحين خارج مجموعة الـ54؛ توسيع الاعتماد إلى مصادر الفيو الفعلية والجداول المرجعية ومسارات الأهلية؛ تتبع الاستدعاءات والأسماء المستعارة وDynamic SQL وgateways والكتابة الخارجية. راجع بقية 56 إجراء من أصل 110 (تشمل النسخة المؤرخة المستبعدة)، ولا تفترض أن غير المرشح النصي لا يكتب الحالة.
 - لا جرد حي شامل، ولا استعلامات على DATACORE في هذه الدفعة. التحقق الحي المؤثر لاحقا فقط. لا تعديل في المنظمة أو SQL. لا انتقال إلى Phase 1.
+
+## تحديث نتائج الجرد الحي (P0-02B1)
+تم استلام FAST_INVENTORY_COMPLETE والتحقق محليا من الملفين: 179 مرشحا (110 SP)، 6 مؤرخة، 20 مؤشر DML، 28 مؤشر Dynamic، 0 تعريف مفقود، 295 رابطا فريدا بين 136 كائنا. أربعة مكونات أساسية لها 74 مستهلكا فريدا في الرسم المرفق بعد استبعاد المكونات نفسها، منها 7 candidate views بلا مستهلك وارد مسجل. مؤشرات DML وDynamic ليست إثباتا للكتابة أو SQL الديناميكي. ثبتت حالات اختلاف بين العلامات الحية والكتابة التي تظهر في ملفات المصدر (لم تثبت مطابقة النسخ). راجع القسم 14 من التوثيق (commit bcab88c9).
+NEXT: حل تصنيف 28 DynamicHint من المصدر، حصر alias DML والمسارات غير المباشرة والجداول المرجعية، ومراجعة التغطية خارج SQL Server. لا إعادة لأي جرد شامل حي. P0-02B-COVERAGE IN PROGRESS؛ P0-03/P0-04 PENDING. لا تغيير في مستودع المنظمة أو قاعدة البيانات.
