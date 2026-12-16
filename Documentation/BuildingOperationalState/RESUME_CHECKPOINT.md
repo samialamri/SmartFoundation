@@ -74,3 +74,6 @@ NEXT: P0_02D_CandidateB_Isolated_Benchmark.sql prepared locally, not executed. O
 
 ## Candidate B results checkpoint
 A/B both PASS_CURRENT_SNAPSHOT (2660 each, zero differences). Original/A/B execution CPU 2437/797/781 ms, elapsed 2510/792/1064 ms, logical reads 528816/408351/405595. Actual plan CPU 2403/740/719 ms; B eliminates confirmation redundant reads (2756 -> 0) on current zero-match sample. B retained provisionally, A comparator; incremental wall-clock benefit not established. Worktable 178893 reads in both, two sort spills remain. NEXT: Candidate C investigation of repeated EligibleBuildings/spool paths; regression with populated confirmations and scale in isolated restored DB. Database context DATACORE, isolation unverified; no repeat tests on production. No deployment approval. Section 21.
+
+## Candidate C checkpoint
+P0_02E_CandidateC_Isolated_Benchmark.sql prepared locally, not executed. B plan node 270: 2660 executions and 21402 reads; candidate removes repeated LastOp join by carrying existing Decision operation fields, preserving release rules and external schema. Compare original/B/C with exact equivalence and actual plans. Strict isolated TEST guard remains mandatory. No production changes, no approval, scalability pending. See section 22.
