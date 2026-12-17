@@ -1,0 +1,99 @@
+{
+  "status": "REVIEW_ONLY_NOT_DEPLOYABLE",
+  "baseline": "eb3932bc71caf71161502186da332d0f32a3a8db",
+  "source_commit": "a230be92335284899741d5519686fb2bb1e9c90c",
+  "scope": "HousingSwap only",
+  "files": [
+    {
+      "path": "01_SQL/HousingSwapRequestDL.operational.draft.sql",
+      "blob": "ba66d877cb3f81691c3198516c30484642fb6bd3",
+      "chars": 21211,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/HousingSwapPreparationSP_ApprovalContext.sql",
+      "blob": "c6a08f021c278e33dab3fc126fcf376a114fe9a2",
+      "chars": 25539,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/HousingSwapMeterReadSP.draft.sql",
+      "blob": "7ba6086d5bb64e9fa52249fc5f935169c5775f20",
+      "chars": 10513,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/GenerateHousingSwapServiceBills.draft.sql",
+      "blob": "0ee7c9ea9cb10595558cb27ece32b872bc0bed16",
+      "chars": 38637,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/GenerateHousingSwapHistoricalServiceBills.draft.sql",
+      "blob": "b96e0aed92afb269bace48cccb71d7392f3bc3c9",
+      "chars": 50298,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/PrepareHousingSwapFinancial.integrated.draft.sql",
+      "blob": "2e0360f37cbabee05854a29871a73f459a355853",
+      "chars": 42064,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/ExecuteHousingSwap.integrated.draft.sql",
+      "blob": "0386de9742428395ee38d1b6ed5b45a1191e4890",
+      "chars": 48465,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/CancelPreparedHousingSwap.integrated.draft.sql",
+      "blob": "3bcb833f3aec90df311a2424c62063570530ee6c",
+      "chars": 21601,
+      "hardStop": true
+    },
+    {
+      "path": "01_SQL/HousingSwapRequest.permissions.preflight.sql",
+      "blob": "2ae16e8c3a91b60836d4a33bf07bbb5ecb0a4634",
+      "chars": 2621,
+      "hardStop": false
+    },
+    {
+      "path": "01_SQL/HousingSwapRequest.permissions.registration.draft.sql",
+      "blob": "2a98e6b735e76cd43d9ecf39323c79893386d356",
+      "chars": 5888,
+      "hardStop": true
+    },
+    {
+      "path": "02_MVC/HousingController.HousingSwapRequest.preview.draft.cs",
+      "blob": "416b95ab8108ed90b929741479c081aa3bc6e634",
+      "chars": 75472,
+      "hardStop": false
+    },
+    {
+      "path": "03_Gateway/Masters_CRUD_ApprovalRouting.patch.sql",
+      "blob": "22a406def0a3c47f87770b7ea863167f2c89db4f",
+      "chars": 10592,
+      "hardStop": true
+    },
+    {
+      "path": "04_QA/Execution_Release_Gates.md",
+      "blob": "5161b2bbc0e11cfeec07114ff9bcc499be2c0b97",
+      "chars": 5011,
+      "hardStop": false
+    }
+  ],
+  "exclude": [
+    "*.BillingWriter.patch.sql",
+    "HousingSwap_BillingConcurrency.fragment.sql",
+    "superseded fragments and rehearsal fixtures"
+  ],
+  "blockers": [
+    "SQL compilation and MVC build not run",
+    "Draft guards and detached forms remain",
+    "Financial cutoff versus actual handover unresolved",
+    "Meter invoice and compensation integration not proven",
+    "Shared writer coverage is not proven; no general patches authorized",
+    "Verify resident name schema and FieldConfig properties against native source"
+  ]
+}
