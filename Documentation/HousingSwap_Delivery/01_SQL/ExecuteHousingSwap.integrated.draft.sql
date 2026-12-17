@@ -346,8 +346,14 @@ WHERE s.housingSwapID=@SwapID AND s.IdaraID=@IdaraID AND s.IsClosed=0
  AND r.IdaraID=@IdaraID AND b.IdaraId_FK=@IdaraID AND b.buildingDetailsActive=1;
 DECLARE @NewExpected INT=(SELECT CASE housingSwapTypeID_FK WHEN 1 THEN 1 WHEN 2 THEN 2 END FROM Housing.HousingSwap WHERE housingSwapID=@SwapID);
 IF @NewExpected IS NULL OR (SELECT COUNT(*) FROM @NewParty)<>@NewExpected OR (SELECT COUNT(*) FROM @NewOccupancyInput)<>@NewExpected
- OR EXISTS(SELECT 1 FROM @NewParty WHERE OccupancyDate>CONVERT(DATE,GETDATE()) OR DecisionDate IS NULL)
+ OR EXISTS(SELECT 1 FROM @NewParty WHERE OccupancyDate>CONVERT(DATE,GETDATE()) OR DecisionDate IS NULL
+ OR NULLIF(LTRIM(RTRIM(LetterNo)),N'') IS NULL OR LetterDate IS NULL
+ OR LetterDate>CONVERT(DATE,GETDATE()))
  THROW 50001,N'بيانات الأطراف أو مستندات التسكين غير مكتملة.',1;
+-- Candidate date consistency check; no client date is authoritative.
+IF EXISTS(SELECT 1 FROM @NewParty n JOIN @OutParty o ON o.DetailID=n.DetailID
+ WHERE n.OccupancyDate<o.PhysicalExit OR n.OccupancyDate<o.FinancialCutoff)
+ THROW 50001,N'تاريخ التسكين يسبق الإخلاء أو تاريخ القطع المالي.',1;
 -- Preserve existing protection: no new occupancy before the last actual exit.
 -- Shared-day financial handling remains an activation blocker; no implicit +1
 -- or backdating of physical handover to satisfy this check.
@@ -367,10 +373,10 @@ IF EXISTS(SELECT 1 FROM @NewParty p WHERE p.IsSide=0 AND NOT EXISTS(
 -- meters with MeterReadForOccubentAndExitDL and the tested SWAP branch.
 DECLARE @NewMeter TABLE(DetailID BIGINT,MeterID BIGINT,SwapReadID BIGINT NULL,ReadValue BIGINT NULL,ReadAt DATETIME2(3) NULL,PRIMARY KEY(DetailID,MeterID));
 INSERT @NewMeter(DetailID,MeterID)
-SELECT p.DetailID,m.meterID_FK FROM @NewParty p
-JOIN Housing.MeterForBuilding m WITH(UPDLOCK,HOLDLOCK) ON m.buildingDetailsID_FK=p.ToHome
-WHERE m.meterForBuildingActive=1 AND (m.meterForBuildingEndDate IS NULL OR CONVERT(DATE,m.meterForBuildingEndDate)>CONVERT(DATE,GETDATE()))
- AND m.IdaraID_FK=@IdaraID;
+SELECT p.DetailID,m.MeterID FROM @NewParty p
+JOIN @FreshMeters m ON m.ReservationID=p.ReservationID;
+-- Reuse the exact consumption-meter set already revalidated before exit.
+-- No fixed-rate meter receives an artificial occupancy reading.
 UPDATE x SET SwapReadID=r.housingSwapMeterReadID,ReadValue=r.meterReadValue,ReadAt=r.dateOfRead
 FROM @NewMeter x JOIN @NewParty p ON p.DetailID=x.DetailID
 JOIN Housing.HousingSwapMeterRead r WITH(UPDLOCK,HOLDLOCK) ON r.housingSwapBuildingReservationID_FK=p.ReservationID AND r.meterID_FK=x.MeterID
