@@ -100,7 +100,7 @@ BEGIN
     SELECT TOP(1) @BaselineID=meterReadID,@BaselineDate=dateOfRead
     FROM Housing.MeterRead WITH(UPDLOCK,HOLDLOCK)
     WHERE meterID_FK=@meterID AND meterReadActive=1
-    ORDER BY dateOfRead DESC,meterReadID DESC;
+    ORDER BY COALESCE(dateOfRead,entryDate) DESC,meterReadID DESC;
     IF @BaselineID IS NOT NULL AND NOT EXISTS(SELECT 1 FROM Housing.MeterRead
         WHERE meterReadID=@BaselineID AND IdaraID_FK=@IdaraID AND buildingDetailsID=@BuildingID
           AND dateOfRead IS NOT NULL AND dateOfRead<=@Now AND meterReadValue BETWEEN 0 AND @MaxRead)
