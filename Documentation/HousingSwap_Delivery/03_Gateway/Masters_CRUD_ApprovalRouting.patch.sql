@@ -3,7 +3,7 @@
 -- Remove dormant HousingSwapPreparation route only in final reviewed deployment.
 -- Insert request fragment before existing HousingSwapRequest branch.
 -- Approval branch retains ONLY approve/reject and existing authorization.
--- p32 cutoff; p33/p34 bounded JSON candidate, not final transport contract.
+-- p32 cutoff; execution scalar candidate uses p33/p34 and p43-p50; JSON built only server-side.
 THROW 51000,N'مسودة توجيه التبديل؛ لا تنفذ منفردة.',1;
 /*
 -- Candidate meter actions; use existing /crud/update and secure session parameters.
@@ -59,8 +59,7 @@ BEGIN
     BEGIN
         DECLARE @HSRouteRequest BIGINT=TRY_CONVERT(BIGINT,@parameter_01),
                 @HSRouteTarget BIGINT=TRY_CONVERT(BIGINT,NULLIF(@parameter_30,N'')),
-                @HSRouteCutoff DATE=TRY_CONVERT(DATE,@parameter_32,23),
-                @HSRoutePartyJson NVARCHAR(MAX)=CONCAT(CONVERT(NVARCHAR(MAX),@parameter_33),@parameter_34);
+                @HSRouteCutoff DATE=TRY_CONVERT(DATE,@parameter_32,23);
         IF @HSRouteRequest IS NULL OR @HSRouteRequest<=0
           OR ISNULL(DATALENGTH(@parameter_24),0)<>36
           OR TRY_CONVERT(BINARY(8),@parameter_24,1) IS NULL
@@ -99,8 +98,36 @@ BEGIN
         END
         ELSE IF @ActionType=N'EXECUTEHOUSINGSWAP'
         BEGIN
-            IF ISNULL(ISJSON(@HSRoutePartyJson),0)<>1 OR LEFT(LTRIM(@HSRoutePartyJson),1)<>N'['
-                THROW 50001,N'بيانات أطراف التنفيذ غير صحيحة.',1;
+            -- Action-specific scalar fields; never accept browser-authored JSON.
+            -- p33/p34/p43/p44/p45: party 1 detail, period, letter no, letter date, custody.
+            -- p46/p47/p48/p49/p50: party 2 equivalents.
+            -- Server supplies execution-day dates; delayed handover policy remains blocked.
+            DECLARE @HSRoutePartyJson NVARCHAR(MAX), @HSExecutionDay DATE=CONVERT(DATE,GETDATE());
+            DECLARE @HSRouteParty TABLE(DetailID BIGINT NULL,AssignPeriodID BIGINT NULL,
+                LetterNo NVARCHAR(4000),LetterDateText NVARCHAR(4000),Custody NVARCHAR(4000),
+                DetailText NVARCHAR(4000),PeriodText NVARCHAR(4000));
+            INSERT @HSRouteParty VALUES
+              (TRY_CONVERT(BIGINT,NULLIF(@parameter_33,N'')),TRY_CONVERT(BIGINT,NULLIF(@parameter_34,N'')),
+               @parameter_43,@parameter_44,@parameter_45,@parameter_33,@parameter_34);
+            IF NULLIF(@parameter_46,N'') IS NOT NULL OR NULLIF(@parameter_47,N'') IS NOT NULL
+               OR NULLIF(@parameter_48,N'') IS NOT NULL OR NULLIF(@parameter_49,N'') IS NOT NULL OR NULLIF(@parameter_50,N'') IS NOT NULL
+                INSERT @HSRouteParty VALUES
+                (TRY_CONVERT(BIGINT,NULLIF(@parameter_46,N'')),TRY_CONVERT(BIGINT,NULLIF(@parameter_47,N'')),
+                 @parameter_48,@parameter_49,@parameter_50,@parameter_46,@parameter_47);
+            IF EXISTS(SELECT 1 FROM @HSRouteParty WHERE DetailID IS NULL OR DetailID<=0
+                OR (NULLIF(PeriodText,N'') IS NOT NULL AND (AssignPeriodID IS NULL OR AssignPeriodID<=0))
+                OR NULLIF(LTRIM(RTRIM(LetterNo)),N'') IS NULL OR DATALENGTH(LetterNo)>400
+                OR TRY_CONVERT(DATE,LetterDateText,23) IS NULL OR DATALENGTH(LetterDateText)<>20
+                OR CONVERT(NVARCHAR(10),TRY_CONVERT(DATE,LetterDateText,23),23)<>LetterDateText
+                OR TRY_CONVERT(DATE,LetterDateText,23)>@HSExecutionDay)
+                OR EXISTS(SELECT DetailID FROM @HSRouteParty GROUP BY DetailID HAVING COUNT(*)>1)
+                THROW 50001,N'بيانات أطراف التنفيذ أو الخطابات غير صحيحة.',1;
+            SELECT @HSRoutePartyJson=(SELECT DetailID,AssignPeriodID,LetterNo,
+                TRY_CONVERT(DATE,LetterDateText,23) AS LetterDate,Custody,
+                @HSExecutionDay AS PhysicalExitDate,@HSExecutionDay AS OccupancyDate
+                FROM @HSRouteParty ORDER BY DetailID FOR JSON PATH,INCLUDE_NULL_VALUES);
+            -- Preserve deployment blocker until physical handover and document authority are validated.
+            THROW 51000,N'لم يعتمد بعد عقد التنفيذ ومحاضر العهدة.',1;
             INSERT INTO @Result(IsSuccessful,Message_)
             EXEC Housing.ExecuteHousingSwap @ActionID=@HSRouteRequest,
                 @RowVersionToken=@parameter_24,@SwapRowVersionToken=@parameter_31,@PartyInputJson=@HSRoutePartyJson,
