@@ -227,14 +227,24 @@ BEGIN
     SELECT s.housingSwapRequestID_FK AS ActionID,s.housingSwapID,d.housingSwapDetailsID,
            COUNT_BIG(CASE WHEN v.Remaining>0 THEN 1 END) AS DebtGroups,
            COUNT_BIG(CASE WHEN v.Remaining<0 THEN 1 END) AS SurplusGroups,
-           COUNT_BIG(CASE WHEN v.Remaining IS NULL OR v.BillChargeTypeID IS NULL THEN 1 END) AS InvalidGroups
+           COUNT_BIG(CASE WHEN v.Remaining IS NOT NULL AND v.BillChargeTypeID IS NULL THEN 1 END) AS InvalidGroups
     FROM Housing.HousingSwap s JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
     JOIN Housing.HousingSwapDetails d ON d.housingSwapID_FK=s.housingSwapID AND d.IdaraID=@idaraID AND d.IsReleased=0
-    JOIN Housing.V_SumBillsTotalPriceAndTotalPaidForResident v ON v.residentInfoID=d.residentInfoID_FK AND v.idaraID=@idaraID
-       AND (v.buildingDetailsID=d.fromBuildingDetailsID_FK OR v.buildingDetailsID IS NULL)
+    OUTER APPLY(
+       SELECT q.BillChargeTypeID,q.buildingDetailsID,SUM(q.Net) AS Remaining
+       FROM (
+         SELECT c.BillChargeTypeID,c.buildingDetailsID,CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Net
+         FROM Housing.V_SumBillsTotalPriceForResident c
+         WHERE c.residentInfoID=d.residentInfoID_FK AND c.idaraID=@idaraID AND (c.buildingDetailsID=d.fromBuildingDetailsID_FK OR c.buildingDetailsID IS NULL)
+         UNION ALL
+         SELECT c.BillChargeTypeID,c.buildingDetailsID,-CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0))
+         FROM Housing.V_SumBillsTotalPaidByResident c
+         WHERE c.residentInfoID=d.residentInfoID_FK AND c.idaraID=@idaraID AND (c.buildingDetailsID=d.fromBuildingDetailsID_FK OR c.buildingDetailsID IS NULL)
+       ) q GROUP BY q.BillChargeTypeID,q.buildingDetailsID
+    ) v
     WHERE s.IdaraID=@idaraID AND s.IsClosed=0
     GROUP BY s.housingSwapRequestID_FK,s.housingSwapID,d.housingSwapDetailsID;
-    -- Absent balance row does not by itself prove clearance.
+    -- Empty groups return zero counts; execution still checks invoice lineage and snapshot.
 
     -- DataSet 9: per-meter detail for native SmartTable forms. Preview date only.
     -- No mutations enabled here. Worker must revalidate every identifier and token.
