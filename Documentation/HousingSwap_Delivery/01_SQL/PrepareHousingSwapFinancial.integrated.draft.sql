@@ -121,11 +121,11 @@ BEGIN
  WHERE (a.BaselineID IS NULL AND EXISTS(SELECT 1 FROM @Parties p WHERE p.HomeID=e.HomeID))
  OR (a.BaselineID IS NOT NULL AND NOT EXISTS(SELECT 1 FROM Housing.MeterRead m WITH(UPDLOCK,HOLDLOCK)
  WHERE m.meterReadID=a.BaselineID AND m.meterID_FK=a.MeterID AND m.IdaraID_FK=@Idara
- AND m.buildingDetailsID=e.HomeID AND m.meterReadActive=1 AND m.dateOfRead<=a.ReadAt AND m.meterReadValue BETWEEN 0 AND e.MaxRead)))
+ AND m.buildingDetailsID=e.HomeID AND m.meterReadActive=1 AND COALESCE(m.dateOfRead,m.entryDate)<=a.ReadAt AND m.meterReadValue BETWEEN 0 AND e.MaxRead)))
  THROW 50001,N'القراءة المرجعية غير صالحة للتحضير المالي.',1;
  IF EXISTS(SELECT 1 FROM @HSMApproved a OUTER APPLY(
  SELECT TOP(1) m.meterReadID FROM Housing.MeterRead m WITH(UPDLOCK,HOLDLOCK)
- WHERE m.meterID_FK=a.MeterID AND m.meterReadActive=1 ORDER BY m.dateOfRead DESC,m.meterReadID DESC
+ WHERE m.meterID_FK=a.MeterID AND m.meterReadActive=1 ORDER BY COALESCE(m.dateOfRead,m.entryDate) DESC,m.meterReadID DESC
  ) latest WHERE ISNULL(latest.meterReadID,-1)<>ISNULL(a.BaselineID,-1))
  THROW 50001,N'تغيرت القراءة المرجعية بعد تسجيل قراءة التبديل.',1;
  -- Zero eligible meters produces an empty set; no artificial reading is inserted.
@@ -152,7 +152,7 @@ BEGIN
  JOIN Housing.MeterRead m WITH(UPDLOCK,HOLDLOCK) ON m.meterReadID=a.BaselineID
  WHERE m.meterReadActive=1 AND m.IdaraID_FK=@Idara AND m.buildingDetailsID=e.HomeID
  AND m.meterID_FK=a.MeterID AND m.residentInfoID_FK=p.ResidentID
- AND m.generalNo_FK=p.GeneralNo AND m.dateOfRead>=p.StartDate
+ AND m.generalNo_FK=p.GeneralNo AND COALESCE(m.dateOfRead,m.entryDate)>=p.StartDate
  AND TRY_CONVERT(INT,m.meterReadValue) IS NOT NULL;
  IF (SELECT COUNT(*) FROM @HSMOutgoing)<>(SELECT COUNT(*) FROM @HSMApproved a JOIN @HSMExpected e
  ON e.ReservationID=a.ReservationID AND e.MeterID=a.MeterID JOIN @Parties p ON p.HomeID=e.HomeID)
@@ -163,7 +163,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM @HSMOutgoing x JOIN Housing.MeterRead base ON base.meterReadID=x.BaselineID
  JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.meterID=x.MeterID AND b.BillActive=1
  LEFT JOIN Housing.MeterRead br ON br.meterReadID=b.meterReadID
- WHERE b.meterReadID<>x.BaselineID AND
+ WHERE (b.meterReadID IS NULL OR b.meterReadID<>x.BaselineID) AND
  (br.dateOfRead>=base.dateOfRead OR b.BillsToDate>base.dateOfRead
  OR (br.meterReadID IS NULL AND (b.PeriodYear IS NULL OR b.PeriodMonth IS NULL
  OR b.PeriodYear>YEAR(base.dateOfRead) OR (b.PeriodYear=YEAR(base.dateOfRead) AND b.PeriodMonth>=MONTH(base.dateOfRead))))))
