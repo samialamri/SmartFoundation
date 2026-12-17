@@ -23,8 +23,8 @@ BEGIN
  THROW 50001,N'بيانات التنفيذ غير صحيحة.',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users u JOIN dbo.UsersDetails ud ON ud.usersID_FK=u.usersID WHERE u.usersID=@ActorID AND u.usersActive=1 AND ud.userActive=1 AND ud.IdaraID=@IdaraID)
  THROW 50001,N'المستخدم لا يتبع للإدارة الحالية.',1;
- IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v JOIN dbo.ft_UserPagePermissions(@ActorID,N'HousingSwapApproval') p ON p.permissionTypeName_E=v.permissionTypeName_E
- WHERE v.userID=@ActorID AND v.menuName_E=N'HousingSwapApproval' AND v.permissionTypeName_E=N'CANCELHOUSINGSWAP'
+ IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v JOIN dbo.ft_UserPagePermissions(@ActorID,N'HousingSwapRequest') p ON p.permissionTypeName_E=v.permissionTypeName_E
+ WHERE v.userID=@ActorID AND v.menuName_E=N'HousingSwapRequest' AND v.permissionTypeName_E=N'CANCELHOUSINGSWAP'
  AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
  AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
  THROW 50001,N'عفوا لاتملك صلاحية لهذه العملية.',1;
