@@ -1,7 +1,7 @@
 {
   "status": "REVIEW_ONLY_NOT_DEPLOYABLE",
   "baseline": "eb3932bc71caf71161502186da332d0f32a3a8db",
-  "source_commit": "bf5ed1d0d8984a0885869ef18f355c97ad51733a",
+  "source_commit": "e23806f7bf54a671dbd04dee86b91641f48739ca",
   "scope": "HousingSwap only",
   "files": [
     {
@@ -42,8 +42,8 @@
     },
     {
       "path": "01_SQL/ExecuteHousingSwap.integrated.draft.sql",
-      "blob": "f9a8d1243c1238abd3f3311469e0a33a3b16d634",
-      "chars": 55771,
+      "blob": "a483f463d70101aec1b66b37d36820c29280fdc6",
+      "chars": 55301,
       "hardStop": true
     },
     {
@@ -103,14 +103,22 @@
     "ResidentDetails name columns verified; FieldConfig and actual MVC build still pending",
     "Scoped claim snapshot and NULL-home grouping implemented in candidate; compile and concurrency verification still pending; no existing prepared rows backfilled",
     "Retained periodic invoice role1 and allocation reference integrated; nonzero fee overlap, physical cutover day and authorization remain fail-closed; no runtime tests",
-    "Native audit/exit permissions and HFA/HUPR scoped lock keys reused in execution candidate; verify permission model and lock ordering, import and other nonparticipating writers, handover day billing policy; runtime guards retained."
+    "HFA/HUPR scoped locks retained; verify ordering and nonparticipating writers; handover day policy and runtime tests remain pending."
   ],
   "compile_rehearsal": {
     "path": "04_QA/SQL_Compile_Only.sql",
-    "blob": "128f367539eb4c221680b498bce6b71ac9a10557",
+    "blob": "6bce9e8ba7ec80fac1016679f8760243b14ca616",
     "objects": 9,
     "mode": "ISOLATED_TEST_DATABASE_DEFINITION_AND_METADATA_REFRESH_ROLLBACK_ONLY",
     "status": "GENERATED_NOT_EXECUTED",
     "schema_changes": "Two nullable columns and check constraint on HousingSwapFinancialPreparation only; rolled back"
+  },
+  "approved_permission_policy": {
+    "date": "2026-12-17",
+    "page": "HousingSwapRequest",
+    "execute": "EXECUTEHOUSINGSWAP",
+    "extra_page_permissions_required": false,
+    "financial_audit": "Specialists use existing financial pages; swap must enforce financial clearance, not grant access to external audit functions.",
+    "status": "USER_APPROVED_SOURCE_UPDATED_NOT_RUNTIME_TESTED"
   }
 }
