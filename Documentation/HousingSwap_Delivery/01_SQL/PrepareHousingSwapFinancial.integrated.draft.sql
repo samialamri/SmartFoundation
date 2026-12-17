@@ -64,6 +64,68 @@ BEGIN
  INSERT @Reservations SELECT housingSwapBuildingReservationID,buildingDetailsID_FK FROM Housing.HousingSwapBuildingReservation WITH(UPDLOCK,HOLDLOCK) WHERE housingSwapID_FK=@SwapID AND IdaraID=@Idara AND IsReleased=0;
  IF (SELECT COUNT(*) FROM @Reservations)<>2 OR EXISTS(SELECT 1 FROM Housing.HousingSwapDetails d WHERE d.housingSwapID_FK=@SwapID AND (NOT EXISTS(SELECT 1 FROM @Reservations r WHERE r.HomeID=d.fromBuildingDetailsID_FK) OR NOT EXISTS(SELECT 1 FROM @Reservations r WHERE r.HomeID=d.toBuildingDetailsID_FK)))
  THROW 50001,N'حجوزات التبديل غير متسقة.',1;
+ -- Candidate meter completeness gate, before any financial writes.
+ -- Evaluate eligible consumption meters at the proposed cutoff, never the preview date.
+ -- This does not approve the cutoff policy, create exit reads, or calculate service bills.
+ DECLARE @HSMExpected TABLE(ReservationID BIGINT NOT NULL,HomeID BIGINT NOT NULL,MeterID BIGINT NOT NULL,MaxRead BIGINT NULL,PRIMARY KEY(ReservationID,MeterID));
+ INSERT @HSMExpected(ReservationID,HomeID,MeterID,MaxRead)
+ SELECT DISTINCT r.ID,r.HomeID,m.meterID,mt.meterMaxRead
+ FROM @Reservations r
+ JOIN Housing.MeterForBuilding l WITH(UPDLOCK,HOLDLOCK) ON l.buildingDetailsID_FK=r.HomeID
+ JOIN Housing.Meter m WITH(UPDLOCK,HOLDLOCK) ON m.meterID=l.meterID_FK
+ JOIN Housing.MeterType mt WITH(UPDLOCK,HOLDLOCK) ON mt.meterTypeID=m.meterTypeID_FK
+ WHERE l.IdaraID_FK=@Idara AND l.meterForBuildingActive=1
+ AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@Cutoff)
+ AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@Cutoff)
+ AND m.IdaraId_FK=@Idara AND m.meterActive=1
+ AND (m.meterStartDate IS NULL OR CONVERT(DATE,m.meterStartDate)<=@Cutoff)
+ AND (m.meterEndDate IS NULL OR CONVERT(DATE,m.meterEndDate)>=@Cutoff)
+ AND mt.IdaraId_FK=@Idara AND mt.meterTypeActive=1 AND mt.MeterCalculateTypeID_FK=1
+ AND (mt.meterTypeStartDate IS NULL OR CONVERT(DATE,mt.meterTypeStartDate)<=@Cutoff)
+ AND (mt.meterTypeEndDate IS NULL OR CONVERT(DATE,mt.meterTypeEndDate)>=@Cutoff);
+ IF EXISTS(SELECT 1 FROM @HSMExpected WHERE MaxRead IS NULL OR MaxRead<=0)
+ THROW 50001,N'الحد الأعلى لأحد العدادات غير معرف.',1;
+ IF EXISTS(SELECT MeterID FROM @HSMExpected GROUP BY MeterID HAVING COUNT(*)>1)
+ THROW 50001,N'يوجد عداد مشترك بين المنازل المحجوزة؛ يلزم التحقق.',1;
+ IF EXISTS(SELECT 1 FROM @HSMExpected e WHERE
+ (SELECT COUNT(*) FROM Housing.MeterForBuilding l WITH(UPDLOCK,HOLDLOCK)
+ WHERE l.meterID_FK=e.MeterID AND l.meterForBuildingActive=1
+ AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@Cutoff)
+ AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@Cutoff))<>1)
+ THROW 50001,N'ارتباط أحد العدادات غير فريد.',1;
+ DECLARE @HSMApproved TABLE(SwapReadID BIGINT PRIMARY KEY,ReservationID BIGINT,MeterID BIGINT,ReadValue BIGINT,ReadAt DATETIME2(3),BaselineID INT NULL,UNIQUE(ReservationID,MeterID));
+ INSERT @HSMApproved
+ SELECT sr.housingSwapMeterReadID,e.ReservationID,e.MeterID,sr.meterReadValue,sr.dateOfRead,sr.baselineMeterReadID_FK
+ FROM @HSMExpected e
+ JOIN Housing.HousingSwapMeterRead sr WITH(UPDLOCK,HOLDLOCK)
+ ON sr.housingSwapBuildingReservationID_FK=e.ReservationID AND sr.meterID_FK=e.MeterID
+ JOIN Housing.HousingSwapBuildingReservation r ON r.housingSwapBuildingReservationID=e.ReservationID
+ WHERE sr.IdaraID=@Idara AND sr.IsActive=1 AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL
+ AND sr.approvedAt>=sr.dateOfRead AND sr.approvedAt<=SYSDATETIME()
+ AND sr.dateOfRead>=r.reservedAt AND sr.dateOfRead<=SYSDATETIME()
+ AND CONVERT(DATE,sr.dateOfRead)=@Cutoff -- conservative candidate, pending cutoff policy
+ AND sr.meterReadValue BETWEEN 0 AND e.MaxRead
+ AND sr.exitMeterReadID_FK IS NULL AND sr.occupancyMeterReadID_FK IS NULL;
+ IF (SELECT COUNT(*) FROM @HSMExpected)<>(SELECT COUNT(*) FROM @HSMApproved)
+ THROW 50001,N'لم تكتمل القراءات المعتمدة لجميع العدادات المؤهلة.',1;
+ IF EXISTS(SELECT 1 FROM @Reservations r JOIN Housing.HousingSwapMeterRead sr WITH(UPDLOCK,HOLDLOCK)
+ ON sr.housingSwapBuildingReservationID_FK=r.ID AND sr.IsActive=1
+ WHERE NOT EXISTS(SELECT 1 FROM @HSMApproved a WHERE a.SwapReadID=sr.housingSwapMeterReadID))
+ THROW 50001,N'توجد قراءة نشطة غير مطابقة للعدادات المؤهلة.',1;
+ -- Outgoing homes require a verifiable baseline; vacant homes may have no prior read.
+ IF EXISTS(SELECT 1 FROM @HSMApproved a JOIN @HSMExpected e ON e.ReservationID=a.ReservationID AND e.MeterID=a.MeterID
+ WHERE (a.BaselineID IS NULL AND EXISTS(SELECT 1 FROM @Parties p WHERE p.HomeID=e.HomeID))
+ OR (a.BaselineID IS NOT NULL AND NOT EXISTS(SELECT 1 FROM Housing.MeterRead m WITH(UPDLOCK,HOLDLOCK)
+ WHERE m.meterReadID=a.BaselineID AND m.meterID_FK=a.MeterID AND m.IdaraID_FK=@Idara
+ AND m.buildingDetailsID=e.HomeID AND m.meterReadActive=1 AND m.dateOfRead<=a.ReadAt AND m.meterReadValue BETWEEN 0 AND e.MaxRead)))
+ THROW 50001,N'القراءة المرجعية غير صالحة للتحضير المالي.',1;
+ IF EXISTS(SELECT 1 FROM @HSMApproved a OUTER APPLY(
+ SELECT TOP(1) m.meterReadID FROM Housing.MeterRead m WITH(UPDLOCK,HOLDLOCK)
+ WHERE m.meterID_FK=a.MeterID AND m.meterReadActive=1 ORDER BY m.dateOfRead DESC,m.meterReadID DESC
+ ) latest WHERE ISNULL(latest.meterReadID,-1)<>ISNULL(a.BaselineID,-1))
+ THROW 50001,N'تغيرت القراءة المرجعية بعد تسجيل قراءة التبديل.',1;
+ -- Zero eligible meters produces an empty set; no artificial reading is inserted.
+ -- Missing/invalid meter metadata, rollover, and financial writer concurrency still need QA.
  -- Hard stop: these contracts are intentionally not guessed.
  -- Meter approval must prove every required reading and exact exit bill linkage.
  -- Cutoff policy must derive from approved readings and agreed responsibility boundary.
