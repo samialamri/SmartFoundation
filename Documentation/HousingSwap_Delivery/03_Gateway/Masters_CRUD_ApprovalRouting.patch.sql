@@ -6,6 +6,45 @@
 -- p32 cutoff; p33/p34 bounded JSON candidate, not final transport contract.
 THROW 51000,N'مسودة توجيه التبديل؛ لا تنفذ منفردة.',1;
 /*
+-- Candidate meter actions; use existing /crud/update and secure session parameters.
+-- p01 request, p24 request RV, p31 swap RV, p35 reservation, p36 meter,
+-- p37 new read, p38 read RV, p23 reason. No new transport or controller endpoint.
+-- Keep this branch ahead of the original HousingSwapRequest branch.
+ELSE IF @pageName_ = 'HousingSwapRequest' AND @ActionType IN
+    (N'INSERTHOUSINGSWAPMETERREAD',N'UPDATEHOUSINGSWAPMETERREAD',N'APPROVEHOUSINGSWAPMETERREAD')
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v
+        WHERE v.userID=@entrydata AND v.menuName_E=@pageName_ AND v.permissionTypeName_E=@ActionType)
+    BEGIN
+        SET @ok=0; SET @msg=N'عفوا لاتملك صلاحية لهذه العملية'; GOTO Finish;
+    END;
+    DECLARE @HSMRequest BIGINT=TRY_CONVERT(BIGINT,@parameter_01),
+            @HSMReservation BIGINT=TRY_CONVERT(BIGINT,@parameter_35),
+            @HSMMeter BIGINT=TRY_CONVERT(BIGINT,@parameter_36);
+    IF @HSMRequest IS NULL OR @HSMRequest<=0
+       OR @HSMReservation IS NULL OR @HSMReservation<=0
+       OR @HSMMeter IS NULL OR @HSMMeter<=0
+       OR ISNULL(DATALENGTH(@parameter_24),0)<>36 OR TRY_CONVERT(BINARY(8),@parameter_24,1) IS NULL
+       OR ISNULL(DATALENGTH(@parameter_31),0)<>36 OR TRY_CONVERT(BINARY(8),@parameter_31,1) IS NULL
+       OR (@ActionType<>N'INSERTHOUSINGSWAPMETERREAD' AND
+           (ISNULL(DATALENGTH(@parameter_38),0)<>36 OR TRY_CONVERT(BINARY(8),@parameter_38,1) IS NULL))
+       OR (@ActionType=N'INSERTHOUSINGSWAPMETERREAD' AND NULLIF(@parameter_38,N'') IS NOT NULL)
+       OR (@ActionType=N'APPROVEHOUSINGSWAPMETERREAD' AND NULLIF(@parameter_37,N'') IS NOT NULL)
+       OR DATALENGTH(@parameter_37)>2000 OR DATALENGTH(@parameter_23)>2000
+       THROW 50001,N'بيانات قراءة عداد التبديل غير صحيحة.',1;
+    DELETE FROM @Result;
+    INSERT INTO @Result(IsSuccessful,Message_)
+    EXEC Housing.HousingSwapMeterReadSP @Action=@ActionType,@ActionID=@HSMRequest,
+        @ReservationID=@HSMReservation,@meterID=@HSMMeter,
+        @NewMeterReadValue=@parameter_37,@RowVersionToken=@parameter_24,
+        @SwapRowVersionToken=@parameter_31,@MeterReadRowVersionToken=@parameter_38,
+        @Notes=@parameter_23,@idaraID_FK=@idaraID,@entryData=@entrydata,@hostName=@hostName;
+    IF (SELECT COUNT(*) FROM @Result)<>1
+        THROW 50002,N'نتيجة إجراء قراءة التبديل غير متسقة.',1;
+    SELECT @ok=IsSuccessful,@msg=Message_ FROM @Result;
+    GOTO Finish;
+END
+
 -- Insert immediately before the existing HousingSwapRequest branch.
 -- Existing request creation/edit/cancellation actions remain unchanged.
 ELSE IF @pageName_ = 'HousingSwapRequest' AND @ActionType IN(N'RESERVEHOUSINGSWAP',N'CANCELHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP')
