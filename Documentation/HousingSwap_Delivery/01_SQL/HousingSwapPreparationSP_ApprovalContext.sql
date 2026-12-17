@@ -1,3 +1,6 @@
+-- Superseded filename: actual authorization context is HousingSwapRequest.
+THROW 51000,N'مسودة غير معتمدة للتطبيق.',1;
+/*
 -- DRAFT: source candidate only. Do not run directly; use eventual guarded deployment.
 -- Source: eb3932bc71caf71161502186da332d0f32a3a8db / blob 3d64f64d9ffcc209f9a5b792fbe8a23b1d232575
 ALTER PROCEDURE [Housing].[HousingSwapPreparationSP]
@@ -20,8 +23,8 @@ BEGIN
                   WHERE u.usersID=@GateUser AND u.usersActive=1 AND ud.userActive=1 AND ud.IdaraID=@GateIdara)
         THROW 50001,N'المستخدم لا يتبع للإدارة الحالية.',1;
     IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v
-         JOIN dbo.ft_UserPagePermissions(@GateUser,N'HousingSwapApproval') p ON p.permissionTypeName_E=v.permissionTypeName_E
-         WHERE v.userID=@GateUser AND v.menuName_E=N'HousingSwapApproval' AND v.permissionTypeName_E=@Action
+         JOIN dbo.ft_UserPagePermissions(@GateUser,N'HousingSwapRequest') p ON p.permissionTypeName_E=v.permissionTypeName_E
+         WHERE v.userID=@GateUser AND v.menuName_E=N'HousingSwapRequest' AND v.permissionTypeName_E=@Action
            AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@GateIdara)
            AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
            AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
@@ -304,3 +307,4 @@ BEGIN
     SELECT 1 AS IsSuccessful,N'تم إلغاء التبديل وتحرير الحجوزات بنجاح' AS Message_;
     END
 END;
+*/
