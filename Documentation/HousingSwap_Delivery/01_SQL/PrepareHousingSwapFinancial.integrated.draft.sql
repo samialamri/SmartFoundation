@@ -296,11 +296,18 @@ INSERT dbo.AuditLog(TableName,ActionType,RecordID,PerformedBy,Notes)
 SELECT N'[Housing].[Bills]',N'HOUSINGSWAP_PREPARATION',BillsID,@Actor,N'إنشاء فاتورة إيجار ضمن تحضير التبديل.' FROM @RentNew;
 
  DECLARE @PrepID BIGINT,@IdaraID INT=@Idara,@EntryData NVARCHAR(20)=@Actor,@HostName NVARCHAR(200)=@Host,@ExitDate DATE=@Cutoff;
+DECLARE @ExScope TABLE(ID BIGINT PRIMARY KEY,TypeID BIGINT,Percentage INT,StartAt DATETIME,EndAt DATETIME);
+DECLARE @ExPairs TABLE(ExID BIGINT,BillID BIGINT,LinkID BIGINT,PRIMARY KEY(ExID,BillID));
+DECLARE @ExBefore TABLE(ID BIGINT PRIMARY KEY);
  DECLARE @Pending TABLE(ID BIGINT PRIMARY KEY);
  INSERT @Pending SELECT PrepID FROM @Parties;
  WHILE EXISTS(SELECT 1 FROM @Pending)
  BEGIN
  SELECT @PrepID=MIN(ID) FROM @Pending;
+ -- Clear per-party work tables explicitly; no data can carry over to the second party.
+ DELETE FROM @ExScope;
+ DELETE FROM @ExPairs;
+ DELETE FROM @ExBefore;
  EXEC Housing.GenerateHousingSwapHistoricalServiceBills @PrepID=@PrepID,@IdaraID=@IdaraID,@EntryData=@EntryData,@HostName=@HostName,@ExitDate=@ExitDate;
  -- Reviewed worker scope: current-month fixed/estimated only; does not issue reading-meter bills.
  -- Historical worker covers completed months and rejects unresolved reading gaps/retro-splits.
@@ -312,7 +319,7 @@ JOIN Housing.HousingSwapDetails d ON d.housingSwapDetailsID=p.housingSwapDetails
 WHERE p.housingSwapFinancialPreparationID=@PrepID AND p.IdaraID=@IdaraID AND p.IsClosed=0 AND p.PreparationStatus=1 AND d.IsReleased=0 AND d.IdaraID=@IdaraID;
 IF @@ROWCOUNT<>1 OR @ExitDate IS NULL OR @ExitDate<@ExStart
  THROW 50001,N'سياق تحضير الإعفاء غير صحيح.',1;
-DECLARE @ExScope TABLE(ID BIGINT PRIMARY KEY,TypeID BIGINT,Percentage INT,StartAt DATETIME,EndAt DATETIME);
+
 INSERT @ExScope
 SELECT e.residentRentExemptionID,e.residentRentExemptionTypeID_FK,t.ResidentRentExemptionTypePercentage,
  e.residentRentExemptionStartDate,e.residentRentExemptionEndDate
@@ -337,7 +344,7 @@ WHERE c.housingSwapFinancialPreparationID_FK=@PrepID AND c.IsActive=1 AND e.resi
  AND e.residentRentExemptionStartDate=c.OriginalStartDate
  AND (e.residentRentExemptionEndDate=c.OriginalEndDate OR (e.residentRentExemptionEndDate IS NULL AND c.OriginalEndDate IS NULL));
 IF @@ROWCOUNT<>@ExClosed THROW 50002,N'تغيرت بيانات الإعفاء أثناء التحضير.',1;
-DECLARE @ExPairs TABLE(ExID BIGINT,BillID BIGINT,LinkID BIGINT,PRIMARY KEY(ExID,BillID));
+
 INSERT @ExPairs
 SELECT e.ID,b.BillsID,l.housingSwapBillLinkID
 FROM @ExScope e JOIN Housing.HousingSwapBillLink l ON l.housingSwapFinancialPreparationID_FK=@PrepID AND l.IsActive=1 AND l.LinkRole IN(2,4)
@@ -346,7 +353,7 @@ WHERE b.BillActive=1 AND b.BillChargeTypeID_FK=1 AND b.residentInfoID_FK=@ExResi
  AND CONVERT(DATE,b.BillsFromDate)<=CASE WHEN e.EndAt IS NOT NULL AND CONVERT(DATE,e.EndAt)<@ExitDate THEN CONVERT(DATE,e.EndAt) ELSE @ExitDate END
  AND CONVERT(DATE,b.BillsToDate)>=CONVERT(DATE,e.StartAt);
 DECLARE @ExID BIGINT,@ExBill BIGINT,@ExLink BIGINT;
-DECLARE @ExBefore TABLE(ID BIGINT PRIMARY KEY);
+
 WHILE EXISTS(SELECT 1 FROM @ExPairs)
 BEGIN
  SELECT TOP(1) @ExID=ExID,@ExBill=BillID,@ExLink=LinkID FROM @ExPairs ORDER BY ExID,BillID;
