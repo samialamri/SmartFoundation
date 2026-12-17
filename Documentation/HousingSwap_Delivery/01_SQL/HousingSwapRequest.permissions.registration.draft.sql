@@ -13,7 +13,10 @@ INSERT @Actions VALUES
 (N'RESERVEHOUSINGSWAP',N'حجز منازل التبديل'),
 (N'PREPAREHOUSINGSWAP',N'التحضير المالي للتبديل'),
 (N'EXECUTEHOUSINGSWAP',N'تنفيذ تبديل السكن'),
-(N'CANCELHOUSINGSWAP',N'إلغاء عملية تبديل السكن');
+(N'CANCELHOUSINGSWAP',N'إلغاء عملية تبديل السكن'),
+(N'INSERTHOUSINGSWAPMETERREAD',N'تسجيل قراءة عداد التبديل'),
+(N'UPDATEHOUSINGSWAPMETERREAD',N'تعديل قراءة عداد التبديل'),
+(N'APPROVEHOUSINGSWAPMETERREAD',N'اعتماد قراءة عداد التبديل');
 BEGIN TRY
  BEGIN TRANSACTION;
  DECLARE @LockResult INT;
