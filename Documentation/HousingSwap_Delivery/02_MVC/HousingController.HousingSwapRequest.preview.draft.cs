@@ -1124,7 +1124,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             // Do not accept an arbitrary party or allocation period from a text field.
             if (operationalContract && canExecuteSwap &&
                 HasColumns(dt6, "ActionID", "housingSwapDetailsID", "residentInfoID_FK",
-                    "housingSwapID", "IsSideWaitingList", "EligiblePeriodCount", "CandidateAssignPeriodID") &&
+                    "housingSwapID", "IsSideWaitingList", "EligiblePeriodCount", "CandidateAssignPeriodID",
+                    "PartyFullName", "FromBuildingNo", "ToBuildingNo") &&
                 HasColumns(dt4, "ActionID", "housingSwapID"))
             {
                 var executionParties = dt6!.AsEnumerable()
@@ -1132,7 +1133,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
                 foreach (var row in rowsList)
                 {
-                    foreach (var key in new[] { "p33", "p34", "p46", "p47" }) row[key] = null;
+                    foreach (var key in new[] { "p33", "p34", "p46", "p47", "ExecParty1Name", "ExecParty1From", "ExecParty1To", "ExecParty2Name", "ExecParty2From", "ExecParty2To" }) row[key] = null;
                     if (!row.TryGetValue("ActionID", out var id) || id == null ||
                         !row.TryGetValue("housingSwapTypeID_FK", out var type) ||
                         !row.TryGetValue("SwapStatusID", out var status) || status?.ToString() != "2" ||
@@ -1142,6 +1143,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     if (expected == 0 || parties.Count != expected ||
                         parties.Any(x => x.IsNull("housingSwapDetailsID") || x.IsNull("residentInfoID_FK") ||
                             x.IsNull("housingSwapID") || x["IsSideWaitingList"] is not bool ||
+                            string.IsNullOrWhiteSpace(x["PartyFullName"].ToString()) ||
+                            string.IsNullOrWhiteSpace(x["FromBuildingNo"].ToString()) ||
+                            string.IsNullOrWhiteSpace(x["ToBuildingNo"].ToString()) ||
                             (!(bool)x["IsSideWaitingList"] &&
                              (x["EligiblePeriodCount"].ToString() != "1" || x.IsNull("CandidateAssignPeriodID")))))
                         continue;
@@ -1150,12 +1154,19 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         ordered.Select(x => x["residentInfoID_FK"].ToString()).Distinct().Count() != expected ||
                         ordered.Select(x => x["housingSwapID"].ToString()).Distinct().Count() != 1)
                         continue;
-                    // IDs are sorted consistently, but display names must be bound
-                    // from the same party rows, not the request's first/second labels.
+                    var matchingStates = dt4!.AsEnumerable().Where(x => x["ActionID"].ToString() == id.ToString()).ToList();
+                    if (matchingStates.Count != 1 || matchingStates[0]["housingSwapID"].ToString() != ordered[0]["housingSwapID"].ToString())
+                        continue;
+                    row["ExecParty1Name"] = ordered[0]["PartyFullName"].ToString();
+                    row["ExecParty1From"] = ordered[0]["FromBuildingNo"].ToString();
+                    row["ExecParty1To"] = ordered[0]["ToBuildingNo"].ToString();
                     row["p33"] = ordered[0]["housingSwapDetailsID"].ToString();
                     row["p34"] = (bool)ordered[0]["IsSideWaitingList"] ? null : ordered[0]["CandidateAssignPeriodID"].ToString();
                     if (expected == 2)
                     {
+                        row["ExecParty2Name"] = ordered[1]["PartyFullName"].ToString();
+                        row["ExecParty2From"] = ordered[1]["FromBuildingNo"].ToString();
+                        row["ExecParty2To"] = ordered[1]["ToBuildingNo"].ToString();
                         row["p46"] = ordered[1]["housingSwapDetailsID"].ToString();
                         row["p47"] = (bool)ordered[1]["IsSideWaitingList"] ? null : ordered[1]["CandidateAssignPeriodID"].ToString();
                     }
@@ -1178,6 +1189,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     new FieldConfig { Name = "p31", Type = "hidden" },
                     new FieldConfig { Name = "p33", Type = "hidden" },
                     new FieldConfig { Name = "p34", Type = "hidden" },
+                    new FieldConfig { Name = "ExecParty1Name", Label = "المستفيد الأول", Type = "text", Readonly = true, ColCss = "12" },
+                    new FieldConfig { Name = "ExecParty1From", Label = "من المنزل", Type = "text", Readonly = true, ColCss = "6" },
+                    new FieldConfig { Name = "ExecParty1To", Label = "إلى المنزل", Type = "text", Readonly = true, ColCss = "6" },
                     new FieldConfig { Name = "p43", Label = "رقم خطاب الطرف الأول", Type = "text", Required = true, MaxLength = 200, ColCss = "6" },
                     new FieldConfig { Name = "p44", Label = "تاريخ خطاب الطرف الأول", Type = "date", Required = true, Calendar = "gregorian", ColCss = "6" },
                     new FieldConfig { Name = "p45", Label = "جرد عهدة الطرف الأول", Type = "textarea", MaxLength = 4000, ColCss = "12" }
@@ -1188,6 +1202,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     {
                         new FieldConfig { Name = "p46", Type = "hidden" },
                         new FieldConfig { Name = "p47", Type = "hidden" },
+                        new FieldConfig { Name = "ExecParty2Name", Label = "المستفيد الثاني", Type = "text", Readonly = true, ColCss = "12" },
+                        new FieldConfig { Name = "ExecParty2From", Label = "من المنزل", Type = "text", Readonly = true, ColCss = "6" },
+                        new FieldConfig { Name = "ExecParty2To", Label = "إلى المنزل", Type = "text", Readonly = true, ColCss = "6" },
                         new FieldConfig { Name = "p48", Label = "رقم خطاب الطرف الثاني", Type = "text", Required = true, MaxLength = 200, ColCss = "6" },
                         new FieldConfig { Name = "p49", Label = "تاريخ خطاب الطرف الثاني", Type = "date", Required = true, Calendar = "gregorian", ColCss = "6" },
                         new FieldConfig { Name = "p50", Label = "جرد عهدة الطرف الثاني", Type = "textarea", MaxLength = 4000, ColCss = "12" }
