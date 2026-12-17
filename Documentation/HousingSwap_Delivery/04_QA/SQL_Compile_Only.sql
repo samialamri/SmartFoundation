@@ -1958,7 +1958,7 @@ BEGIN
     END;
 END;';
  PRINT N'DEFINITION_ACCEPTED: Housing.GenerateHousingSwapServiceBills';
- -- 01_SQL/PrepareHousingSwapFinancial.integrated.draft.sql | blob 7a0d6dcf56d8dc4692c92956baa28e6d924d640f
+ -- 01_SQL/PrepareHousingSwapFinancial.integrated.draft.sql | blob a7b24f3f3083afbfef4b9d13926ef704fa8c3356
  SET @CurrentObject=N'Housing.PrepareHousingSwapFinancial';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE Housing.PrepareHousingSwapFinancial
  @ActionID BIGINT,
@@ -2153,13 +2153,13 @@ BEGIN
  IF EXISTS(SELECT 1 FROM @HSMPeriodic WHERE Classification=N''REQUIRES_RECONCILIATION'')
  OR EXISTS(SELECT SwapReadID FROM @HSMPeriodic GROUP BY SwapReadID HAVING COUNT(*)>1)
  THROW 50001,N''توجد فاتورة دورية غير مطابقة أو متداخلة؛ يلزم مراجعة مالية.'',1;
- -- Candidate only: retaining a baseline monthly bill requires no mutation of
- -- the bill, read, payment, or deduction report. LinkRole=1 may be used after
- -- integration review; cancellation must leave it untouched.
- -- Keep existing hard stop: fee policy, coverage, historical bills and writers
- -- must be proven before permitting the additional delta invoice.
- IF EXISTS(SELECT 1 FROM @HSMPeriodic)
- THROW 51000,N''الفاتورة الدورية صالحة مبدئيا؛ لم يعتمد بعد تكامل فاتورة فرق الاستهلاك.'',1;
+ -- Existing native monthly invoice remains active and is linked as role 1
+ -- only after the financial activation guard. It is never canceled here.
+ -- Reject any existing mutation ownership or conflicting preparation link.
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z JOIN @HSMOutgoing x ON x.SwapReadID=z.SwapReadID
+ JOIN Housing.HousingSwapBillLink l WITH(UPDLOCK,HOLDLOCK) ON l.BillsID_FK=z.BillID
+ WHERE (l.IsActive=1 AND l.LinkRole>1) OR l.housingSwapFinancialPreparationID_FK=x.PrepID)
+ THROW 50001,N''توجد ملكية مالية سابقة للفاتورة الدورية؛ يلزم التحقق.'',1;
 
  -- Reuse the original calculator, without a new MeterRead yet: sentinel -1
  -- excludes no existing positive identity; require exact returned baseline.
@@ -2327,10 +2327,15 @@ SELECT N''[Housing].[ResidentRentExemption]'',N''HOUSINGSWAP_PREPARATION'',resid
 FROM Housing.HousingSwapExemptionClosure WHERE housingSwapFinancialPreparationID_FK=@PrepID AND IsActive=1;
  DELETE @Pending WHERE ID=@PrepID;
  END;
- -- Candidate meter write implementation: scope separated from current fixed/estimated worker.
- -- Remains disabled pending revalidation after other workers, period coverage, tariff/fee policy,
- -- cancellation and writer concurrency; do not remove the global hard stop.
- IF 1=0
+ -- Meter write core: scope separated from current fixed/estimated worker.
+ -- The global activation guard above remains; no production enablement.
+ -- Link only positively classified existing monthly invoices as immutable role 1.
+ INSERT Housing.HousingSwapBillLink(housingSwapFinancialPreparationID_FK,BillsID_FK,LinkRole,IsActive,IdaraID,entryData,hostName)
+ SELECT x.PrepID,z.BillID,1,1,@Idara,@Actor,@Host
+ FROM @HSMPeriodic z JOIN @HSMOutgoing x ON x.SwapReadID=z.SwapReadID
+ WHERE z.Classification=N''RETAIN_BASELINE_MONTHLY'';
+ IF @@ROWCOUNT<>(SELECT COUNT(*) FROM @HSMPeriodic)
+ THROW 50002,N''تعذر حفظ روابط الفواتير الدورية الأصلية.'',1;
  BEGIN
 
  DECLARE @HSMWriteTodo TABLE(ID BIGINT PRIMARY KEY);
@@ -2353,13 +2358,29 @@ FROM Housing.HousingSwapExemptionClosure WHERE housingSwapFinancialPreparationID
  WHERE b.buildingDetailsID=@HSMHome AND b.IdaraId_FK=@Idara AND b.buildingDetailsActive=1;
  IF @HSMHomeNo IS NULL OR @Cutoff<>CONVERT(DATE,GETDATE()) OR @HSMFrom>@Cutoff
  THROW 50001,N''بيانات فترة فاتورة التبديل غير صحيحة.'',1;
- -- Fail closed if any same-month claim exists: split/fee reconciliation is separate.
+ -- Only the exact retained baseline invoice is permitted. All other overlap
+ -- remains fail-closed; no guessed historical split or duplicate fee rule.
  IF EXISTS(SELECT 1 FROM Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
  WHERE b.meterID=@HSMMeter AND b.BillActive=1
  AND (b.PeriodYear IS NULL OR b.PeriodMonth IS NULL
  OR (b.PeriodYear=YEAR(@Cutoff) AND b.PeriodMonth=MONTH(@Cutoff))
- OR b.BillsToDate>=@HSMFrom))
+ OR b.BillsToDate>=@HSMFrom)
+ AND NOT EXISTS(SELECT 1 FROM @HSMPeriodic z
+ WHERE z.SwapReadID=@HSMID AND z.BillID=b.BillsID AND z.Classification=N''RETAIN_BASELINE_MONTHLY''))
  THROW 50001,N''توجد فاتورة خدمات متداخلة تحتاج تسوية.'',1;
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z LEFT JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=z.BillID
+ WHERE z.SwapReadID=@HSMID AND (b.BillsID IS NULL OR ISNULL(b.BillActive,0)<>1
+ OR ISNULL(b.meterReadID,-1)<>@HSMBaseline OR ISNULL(b.CurrentRead,-1)<>@HSMOld
+ OR ISNULL(b.meterID,-1)<>@HSMMeter OR ISNULL(b.residentInfoID_FK,-1)<>@HSMResident
+ OR ISNULL(b.generalNo_FK,-1)<>@HSMGeneral OR ISNULL(b.buildingDetailsID,-1)<>@HSMHome
+ OR ISNULL(b.idaraID_FK,-1)<>@Idara OR ISNULL(b.BillTypeID_FK,-1)<>2
+ OR ISNULL(b.PeriodYear,-1)<>YEAR(@Cutoff) OR ISNULL(b.PeriodMonth,-1)<>MONTH(@Cutoff)))
+ THROW 50001,N''تغيرت الفاتورة الدورية الأصلية أثناء التحضير.'',1;
+ -- A native calculator nonzero service fee on top of the retained invoice
+ -- requires approved fee treatment. Do not suppress or duplicate it.
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z JOIN @HSMQuote q ON q.SwapReadID=z.SwapReadID
+ WHERE z.SwapReadID=@HSMID AND (q.ServicePrice<>0 OR q.ServiceTax<>0))
+ THROW 50001,N''تحتاج رسوم الخدمة مع الفاتورة الدورية إلى تسوية معتمدة.'',1;
  IF NOT EXISTS(SELECT 1 FROM Housing.HousingSwapMeterRead sr WITH(UPDLOCK,HOLDLOCK)
  WHERE sr.housingSwapMeterReadID=@HSMID AND sr.IdaraID=@Idara AND sr.IsActive=1
  AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL
@@ -2491,7 +2512,7 @@ IF @RequireCleared=1 AND @GateIsCleared=0
  SELECT 1 AS IsSuccessful,CASE WHEN @GateIsCleared=1 THEN N''اكتمل التحضير المالي؛ يلزم التحقق النهائي عند التنفيذ.'' ELSE N''اكتمل التحضير المالي؛ بانتظار تصفية الأرصدة.'' END AS Message_;
 END;';
  PRINT N'DEFINITION_ACCEPTED: Housing.PrepareHousingSwapFinancial';
- -- 01_SQL/ExecuteHousingSwap.integrated.draft.sql | blob f5a46280e7c58e924bfd1ee2a1c5c9196ba6c8d4
+ -- 01_SQL/ExecuteHousingSwap.integrated.draft.sql | blob ad8c33f1a3bb706802d59a87d456e71a944f84c6
  SET @CurrentObject=N'Housing.ExecuteHousingSwap';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE Housing.ExecuteHousingSwap
  @ActionID BIGINT,
@@ -2954,14 +2975,14 @@ DECLARE @NewTodo TABLE(ID BIGINT PRIMARY KEY);
 INSERT @NewTodo SELECT DetailID FROM @NewParty;
 DECLARE @NDetail BIGINT,@NR BIGINT,@NG BIGINT,@NH BIGINT,@NParent BIGINT,@NClass INT,@NOrder INT,@NSide BIT,@NPeriod BIGINT,
  @NNo NVARCHAR(20),@NDecision NVARCHAR(200),@NDecisionDate DATE,@NDate DATE,@NLetter NVARCHAR(200),@NLetterDate DATE,@NCustody NVARCHAR(4000),
- @N45 BIGINT,@N46 BIGINT,@N47 BIGINT,@N2 BIGINT,@NReadID INT,@NMeter BIGINT,@NSwapRead BIGINT,@NValue BIGINT,@NReadAt DATETIME2(3);
+ @NAllocation BIGINT,@N45 BIGINT,@N46 BIGINT,@N47 BIGINT,@N2 BIGINT,@NReadID INT,@NMeter BIGINT,@NSwapRead BIGINT,@NValue BIGINT,@NReadAt DATETIME2(3);
 WHILE EXISTS(SELECT 1 FROM @NewTodo)
 BEGIN
  SELECT @NDetail=MIN(ID) FROM @NewTodo;
  SELECT @NR=ResidentID,@NG=GeneralNo,@NH=ToHome,@NParent=ExitID,@NClass=ClassID,@NOrder=OrderID,@NSide=IsSide,@NPeriod=PeriodID,
  @NNo=HomeNo,@NDecision=DecisionNo,@NDecisionDate=DecisionDate,@NDate=OccupancyDate,@NLetter=LetterNo,@NLetterDate=LetterDate,@NCustody=Custody
  FROM @NewParty WHERE DetailID=@NDetail;
- SET @N46=NULL;
+ SET @N46=NULL; SET @NAllocation=NULL;
  IF @NSide=0
  BEGIN
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
@@ -2969,11 +2990,13 @@ BEGIN
   SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY());
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionParentID,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
   VALUES(38,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,@NParent,@NPeriod,1,N''تبديل سكن'',@IdaraID,@EntryData,@HostName);
-  SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY());
+  SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY()); SET @NAllocation=@NParent;
  END;
  INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
  VALUES(45,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,@NParent,@NClass,@NOrder,@NPeriod,1,N''تبديل سكن'',@IdaraID,@EntryData,@HostName);
  SET @N45=CONVERT(BIGINT,SCOPE_IDENTITY()); SET @NParent=@N45;
+ IF @NSide=1 SET @NAllocation=@N45;
+ IF @NAllocation IS NULL THROW 50002,N''تعذر تحديد إجراء التخصيص الجديد.'',1;
  IF EXISTS(SELECT 1 FROM @NewMeter WHERE DetailID=@NDetail)
  BEGIN
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,CustdyRecord,buildingActionParentID,AssignPeriodID_FK,buildingActionActive,IdaraId_FK,entryData,hostName)
@@ -3000,17 +3023,21 @@ BEGIN
  INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionExtraText2,buildingActionExtraText3,buildingActionDate,OccupentDate,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
  VALUES(2,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,CONVERT(NVARCHAR(10),@NLetterDate,23),@NLetter,@NDate,@NDate,@N47,@NClass,@NOrder,@NPeriod,1,N''تبديل سكن'',@IdaraID,@EntryData,@HostName);
  SET @N2=CONVERT(BIGINT,SCOPE_IDENTITY());
- UPDATE Housing.HousingSwapDetails SET newAllocationActionID_FK=@N45,newOccupancyActionID_FK=@N2 WHERE housingSwapDetailsID=@NDetail AND housingSwapID_FK=@SwapID AND IsReleased=0 AND newOccupancyActionID_FK IS NULL AND newAllocationActionID_FK IS NULL;
+ UPDATE Housing.HousingSwapDetails SET newAllocationActionID_FK=@NAllocation,newOccupancyActionID_FK=@N2 WHERE housingSwapDetailsID=@NDetail AND housingSwapID_FK=@SwapID AND IsReleased=0 AND newOccupancyActionID_FK IS NULL AND newAllocationActionID_FK IS NULL;
  IF @@ROWCOUNT<>1 THROW 50002,N''تعذر ربط التسكين الجديد بمعاملة التبديل.'',1;
- UPDATE @NewParty SET AllocationID=@N45,ReadActionID=@N46,ReadyID=@N47,OccupancyID=@N2 WHERE DetailID=@NDetail;
+ UPDATE @NewParty SET AllocationID=@NAllocation,ReadActionID=@N46,ReadyID=@N47,OccupancyID=@N2 WHERE DetailID=@NDetail;
  INSERT dbo.AuditLog(TableName,ActionType,RecordID,PerformedBy,Notes) VALUES(N''[Housing].[BuildingAction]'',N''EXECUTEHOUSINGSWAP'',@N2,@EntryData,N''تسكين المستفيد في وجهة التبديل.'');
  DELETE @NewTodo WHERE ID=@NDetail;
 END;
 IF EXISTS(SELECT 1 FROM @NewParty p WHERE NOT EXISTS(SELECT 1 FROM Housing.V_Occupant w WHERE w.ActionID=p.RootID AND w.LastActionID=p.OccupancyID AND w.residentInfoID=p.ResidentID AND w.buildingDetailsID=p.ToHome AND w.IdaraId=@IdaraID AND w.LastActionTypeID=2 AND w.ExitDate IS NULL))
  THROW 50002,N''نتيجة الإشغال الجديدة لا تطابق أطراف التبديل.'',1;
--- Additional required final checks: allocation evidence (45 for side vs actual
--- 38 allocation reference for main), previous occupancy date/tariff boundary,
--- no financial gaps/duplication, correct billing baseline ordering, all links.
+IF EXISTS(SELECT 1 FROM @NewParty n
+ LEFT JOIN Housing.BuildingAction a ON a.buildingActionID=n.AllocationID
+ WHERE a.buildingActionID IS NULL OR ISNULL(a.buildingActionTypeID_FK,-1)<>CASE WHEN n.IsSide=1 THEN 45 ELSE 38 END
+ OR ISNULL(a.buildingActionActive,0)<>1 OR ISNULL(a.residentInfoID_FK,-1)<>n.ResidentID
+ OR ISNULL(a.buildingDetailsID_FK,-1)<>n.ToHome OR ISNULL(a.IdaraId_FK,-1)<>@IdaraID)
+ THROW 50002,N''رابط التخصيص الجديد لا يطابق فئة الانتظار والوجهة.'',1;
+-- Previous occupancy date/tariff boundary and financial concurrency still require QA.
  -- Validate final state before releasing any reservation.
  IF (SELECT COUNT(*) FROM @OutParty)<>@ExecCount OR (SELECT COUNT(*) FROM @NewParty)<>@ExecCount
  OR EXISTS(SELECT 1 FROM @NewParty n JOIN @OutParty o ON o.DetailID=n.DetailID WHERE n.OccupancyID IS NULL OR o.Exit3 IS NULL OR n.ExitID<>o.Exit3)
@@ -3044,7 +3071,7 @@ IF EXISTS(SELECT 1 FROM @NewParty p WHERE NOT EXISTS(SELECT 1 FROM Housing.V_Occ
  -- Gateway commits only on successful completion. No nested commit.
 END;';
  PRINT N'DEFINITION_ACCEPTED: Housing.ExecuteHousingSwap';
- -- 01_SQL/CancelPreparedHousingSwap.integrated.draft.sql | blob 8c56d9ce975efe4192fe9c8291aeb4f4ea433cc4
+ -- 01_SQL/CancelPreparedHousingSwap.integrated.draft.sql | blob fc49accce64327c2a379387525c0b0c5fba01ba5
  SET @CurrentObject=N'Housing.CancelPreparedHousingSwap';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE Housing.CancelPreparedHousingSwap
  @ActionID BIGINT,
@@ -3144,6 +3171,12 @@ BEGIN
  WHERE b.BillsID IS NULL OR c.RoleID IS NULL OR c.RoleID NOT IN(1,2,3,4))
  THROW 50001,N''توجد روابط فواتير مفقودة أو غير معتمدة في تحضير التبديل.'',1;
  -- Role 1: pre-existing invoice, NEVER cancel it.
+ IF EXISTS(SELECT 1 FROM @CancelBill c JOIN Housing.HousingSwapBillLink l ON l.housingSwapBillLinkID=c.LinkID
+ JOIN @CancelParty p ON p.PrepID=l.housingSwapFinancialPreparationID_FK
+ JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=c.BillID
+ WHERE c.RoleID=1 AND (ISNULL(b.BillActive,0)<>1 OR ISNULL(b.idaraID_FK,-1)<>@IdaraID
+ OR ISNULL(b.buildingDetailsID,-1)<>p.HomeID OR ISNULL(b.residentInfoID_FK,-1)<>p.ResidentID))
+ THROW 50001,N''تغير إسناد فاتورة أصلية مرتبطة بالتبديل؛ يلزم المراجعة.'',1;
  -- Role 2: newly created claim, cancel without reversing actual settlement.
  -- Roles 3/4: replacement and corrective children require complete lineage.
  IF EXISTS(SELECT 1 FROM @CancelBill c JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=c.BillID JOIN Housing.HousingSwapBillLink l ON l.housingSwapBillLinkID=c.LinkID JOIN @CancelParty p ON p.PrepID=l.housingSwapFinancialPreparationID_FK
