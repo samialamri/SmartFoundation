@@ -365,7 +365,7 @@ IF EXISTS(SELECT 1 FROM @NewParty p WHERE NOT EXISTS(
 -- No fabricated historical/ordinary AssignPeriod: the final integration must
 -- prove a legitimate main-list allocation context, not just an existing ID.
 IF EXISTS(SELECT 1 FROM @NewParty p WHERE p.IsSide=0 AND NOT EXISTS(
- SELECT 1 FROM Housing.AssignPeriod a WHERE a.AssignPeriodID=p.PeriodID AND a.WaitingClassID_FK=p.ClassID AND a.IdaraId_FK=@IdaraID AND a.AssignPeriodActive=1 AND a.IsHistoricalOccupancy=0))
+ SELECT 1 FROM Housing.AssignPeriod a WITH(UPDLOCK,HOLDLOCK) WHERE a.AssignPeriodID=p.PeriodID AND a.WaitingClassID_FK=p.ClassID AND a.IdaraId_FK=@IdaraID AND a.AssignPeriodActive=1 AND a.AssignPeriodClose=1 AND a.AssignPeriodEnddate IS NULL AND a.IsHistoricalOccupancy=0))
  OR EXISTS(SELECT 1 FROM @NewParty WHERE IsSide=1 AND PeriodID IS NOT NULL)
  THROW 50001,N'سياق محضر التخصيص غير مطابق لنوع قائمة الانتظار.',1;
 -- Required meter set mirrors the current custody action's active attachment
