@@ -161,6 +161,7 @@ BEGIN
            p.housingSwapFinancialPreparationID,p.PreparationStatus,p.OccupancyStartDate,p.FinancialCutoffDate,p.preparedAt,
            d.finalExitActionID_FK,d.newOccupancyActionID_FK,
            src.buildingDetailsNo AS FromBuildingNo,dst.buildingDetailsNo AS ToBuildingNo,
+           NULLIF(LTRIM(RTRIM(CONCAT_WS(N' ',rd.firstName_A,rd.secondName_A,rd.thirdName_A,rd.lastName_A))),N'') AS PartyFullName,
            ap.EligiblePeriodCount,CASE WHEN ap.EligiblePeriodCount=1 THEN ap.CandidatePeriodID END AS CandidateAssignPeriodID,
            CASE WHEN wc.waitingClassID IS NULL THEN N'فئة غير محددة'
                 WHEN wc.idara_FK IS NOT NULL THEN N'قائمة جانبية'
@@ -174,6 +175,10 @@ BEGIN
     OUTER APPLY(SELECT TOP(1) f.* FROM Housing.HousingSwapFinancialPreparation f WHERE f.housingSwapDetailsID_FK=d.housingSwapDetailsID AND f.IdaraID=@idaraID ORDER BY f.IsClosed,f.PreparationVersion DESC)p
     LEFT JOIN Housing.BuildingDetails src ON src.buildingDetailsID=d.fromBuildingDetailsID_FK AND src.IdaraId_FK=@idaraID
     LEFT JOIN Housing.BuildingDetails dst ON dst.buildingDetailsID=d.toBuildingDetailsID_FK AND dst.IdaraId_FK=@idaraID
+    OUTER APPLY(SELECT TOP(1) x.firstName_A,x.secondName_A,x.thirdName_A,x.lastName_A
+        FROM Housing.ResidentDetails x
+        WHERE x.residentInfoID_FK=d.residentInfoID_FK AND x.IdaraId_FK=@idaraID AND x.residentDetailsActive=1
+        ORDER BY x.residentDetailsID DESC) rd
     OUTER APPLY(SELECT COUNT_BIG(*) EligiblePeriodCount,MIN(x.AssignPeriodID) CandidatePeriodID
         FROM Housing.AssignPeriod x
         WHERE wc.idara_FK IS NULL AND x.WaitingClassID_FK=wc.waitingClassID AND x.IdaraId_FK=@idaraID
