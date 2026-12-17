@@ -1,13 +1,13 @@
 {
   "status": "REVIEW_ONLY_NOT_DEPLOYABLE",
   "baseline": "eb3932bc71caf71161502186da332d0f32a3a8db",
-  "source_commit": "3a9cd8f664f88a14290b3e9dd704eb0128b99ff2",
+  "source_commit": "a1ad3d7b4b9b12af537bbea08ccbc69918025df4",
   "scope": "HousingSwap only",
   "files": [
     {
       "path": "01_SQL/HousingSwapRequestDL.operational.draft.sql",
-      "blob": "fec81701fda03c8e47b293fa9ec00b05308706a8",
-      "chars": 21385,
+      "blob": "289e5e9a17fbfe41e671b98f4f35df4d7a245d7d",
+      "chars": 22051,
       "hardStop": true
     },
     {
@@ -36,20 +36,20 @@
     },
     {
       "path": "01_SQL/PrepareHousingSwapFinancial.integrated.draft.sql",
-      "blob": "2e0360f37cbabee05854a29871a73f459a355853",
-      "chars": 42064,
+      "blob": "7a0d6dcf56d8dc4692c92956baa28e6d924d640f",
+      "chars": 44769,
       "hardStop": true
     },
     {
       "path": "01_SQL/ExecuteHousingSwap.integrated.draft.sql",
-      "blob": "0386de9742428395ee38d1b6ed5b45a1191e4890",
-      "chars": 48465,
+      "blob": "f5a46280e7c58e924bfd1ee2a1c5c9196ba6c8d4",
+      "chars": 52135,
       "hardStop": true
     },
     {
       "path": "01_SQL/CancelPreparedHousingSwap.integrated.draft.sql",
-      "blob": "3bcb833f3aec90df311a2424c62063570530ee6c",
-      "chars": 21601,
+      "blob": "8c56d9ce975efe4192fe9c8291aeb4f4ea433cc4",
+      "chars": 23751,
       "hardStop": true
     },
     {
@@ -81,6 +81,12 @@
       "blob": "5161b2bbc0e11cfeec07114ff9bcc499be2c0b97",
       "chars": 5011,
       "hardStop": false
+    },
+    {
+      "path": "01_SQL/HousingSwapFinancialPreparation.ClaimSnapshot.patch.sql",
+      "blob": "dbde9af3e037d973213c93167e36dba9b8b1fe8e",
+      "chars": 670,
+      "hardStop": true
     }
   ],
   "exclude": [
@@ -94,13 +100,15 @@
     "Financial cutoff versus actual handover unresolved",
     "Meter invoice and compensation integration not proven",
     "Shared writer coverage is not proven; no general patches authorized",
-    "ResidentDetails name columns verified; FieldConfig and actual MVC build still pending"
+    "ResidentDetails name columns verified; FieldConfig and actual MVC build still pending",
+    "Scoped claim snapshot and NULL-home grouping implemented in candidate; compile and concurrency verification still pending; no existing prepared rows backfilled"
   ],
   "compile_rehearsal": {
     "path": "04_QA/SQL_Compile_Only.sql",
-    "blob": "487ef22496e7da8aa7f1cd39ff0435bf6b01c003",
+    "blob": "3ddd0d3f1674ef6e4f6f3215ee419d09ce6e7cfb",
     "objects": 9,
     "mode": "ISOLATED_TEST_DATABASE_DEFINITION_AND_METADATA_REFRESH_ROLLBACK_ONLY",
-    "status": "GENERATED_NOT_EXECUTED"
+    "status": "GENERATED_NOT_EXECUTED",
+    "schema_changes": "Two nullable columns and check constraint on HousingSwapFinancialPreparation only; rolled back"
   }
 }
