@@ -167,17 +167,37 @@ BEGIN
     OUTER APPLY(SELECT TOP(1) f.* FROM Housing.HousingSwapFinancialPreparation f WHERE f.housingSwapDetailsID_FK=d.housingSwapDetailsID AND f.IdaraID=@idaraID ORDER BY f.IsClosed,f.PreparationVersion DESC)p
     WHERE s.IdaraID=@idaraID AND d.IdaraID=@idaraID AND s.IsClosed=0 AND d.IsReleased=0;
 
-    -- DataSet 7: meter progress per reserved home. No fake reads for no meters.
-    -- Counts use active attachments as in existing custody SP; reconcile fixed
-    -- charge/non-reading meter types before enabling preparation.
+    -- DataSet 7: preliminary meter progress per reserved home.
+    -- Eligibility follows the existing MeterReadForOccubentAndExitSP approval gate:
+    -- consumption meters only (MeterCalculateTypeID_FK=1), inclusive date ranges.
+    -- Today is for preview only, not an approved financial cutoff or execution gate.
+    DECLARE @MeterPreviewDate DATE=CONVERT(DATE,GETDATE());
     SELECT s.housingSwapRequestID_FK AS ActionID,s.housingSwapID,r.housingSwapBuildingReservationID,r.buildingDetailsID_FK,
-           COUNT_BIG(DISTINCT m.meterID_FK) AS RequiredMeterCount,
-           COUNT_BIG(DISTINCT CASE WHEN sr.IsActive=1 AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL THEN m.meterID_FK END) AS ApprovedMeterCount
-    FROM Housing.HousingSwap s JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
+           COUNT_BIG(DISTINCT eligible.meterID) AS RequiredMeterCount,
+           COUNT_BIG(DISTINCT CASE WHEN sr.IsActive=1 AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL
+                AND sr.meterReadValue BETWEEN 0 AND eligible.meterMaxRead THEN eligible.meterID END) AS ApprovedMeterCount
+    FROM Housing.HousingSwap s
+    JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
     JOIN Housing.HousingSwapBuildingReservation r ON r.housingSwapID_FK=s.housingSwapID AND r.IdaraID=@idaraID AND r.IsReleased=0
-    LEFT JOIN Housing.MeterForBuilding m ON m.buildingDetailsID_FK=r.buildingDetailsID_FK AND m.IdaraID_FK=@idaraID AND m.meterForBuildingActive=1
-      AND (m.meterForBuildingEndDate IS NULL OR CONVERT(DATE,m.meterForBuildingEndDate)>CONVERT(DATE,GETDATE()))
-    LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID AND sr.meterID_FK=m.meterID_FK AND sr.IdaraID=@idaraID AND sr.IsActive=1
+    OUTER APPLY
+    (
+        SELECT DISTINCT m.meterID,mt.meterMaxRead
+        FROM Housing.MeterForBuilding l
+        JOIN Housing.Meter m ON m.meterID=l.meterID_FK
+        JOIN Housing.MeterType mt ON mt.meterTypeID=m.meterTypeID_FK
+        WHERE l.buildingDetailsID_FK=r.buildingDetailsID_FK AND l.IdaraID_FK=@idaraID
+          AND l.meterForBuildingActive=1
+          AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@MeterPreviewDate)
+          AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@MeterPreviewDate)
+          AND m.meterActive=1 AND m.IdaraId_FK=@idaraID
+          AND (m.meterStartDate IS NULL OR CONVERT(DATE,m.meterStartDate)<=@MeterPreviewDate)
+          AND (m.meterEndDate IS NULL OR CONVERT(DATE,m.meterEndDate)>=@MeterPreviewDate)
+          AND mt.meterTypeActive=1 AND mt.IdaraId_FK=@idaraID AND mt.MeterCalculateTypeID_FK=1
+          AND (mt.meterTypeStartDate IS NULL OR CONVERT(DATE,mt.meterTypeStartDate)<=@MeterPreviewDate)
+          AND (mt.meterTypeEndDate IS NULL OR CONVERT(DATE,mt.meterTypeEndDate)>=@MeterPreviewDate)
+    ) eligible
+    LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID
+       AND sr.meterID_FK=eligible.meterID AND sr.IdaraID=@idaraID AND sr.IsActive=1
     WHERE s.IdaraID=@idaraID AND s.IsClosed=0
     GROUP BY s.housingSwapRequestID_FK,s.housingSwapID,r.housingSwapBuildingReservationID,r.buildingDetailsID_FK;
 
