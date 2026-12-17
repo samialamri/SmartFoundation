@@ -70,6 +70,27 @@ BEGIN
  -- Candidate input contract; JSON fields must eventually be bound to genuine documents.
  IF ISNULL(ISJSON(@PartyInputJson),0)<>1 OR LEFT(LTRIM(@PartyInputJson),1)<>N'['
  THROW 50001,N'بيانات أطراف التنفيذ غير صحيحة.',1;
+ -- Defense in depth: gateway constructs JSON, but worker validates it independently.
+ IF DATALENGTH(@PartyInputJson)>40000 OR (SELECT COUNT(*) FROM OPENJSON(@PartyInputJson))<>@ExecCount
+ OR EXISTS(SELECT 1 FROM OPENJSON(@PartyInputJson) WHERE [type]<>5)
+ THROW 50001,N'عدد أطراف التنفيذ أو بنية البيانات غير صحيحة.',1;
+ IF EXISTS(SELECT 1 FROM OPENJSON(@PartyInputJson) j
+ CROSS APPLY OPENJSON(j.value) k
+ GROUP BY j.[key],k.[key] HAVING COUNT(*)>1)
+ THROW 50001,N'توجد حقول مكررة في بيانات التنفيذ.',1;
+ IF EXISTS(SELECT 1 FROM OPENJSON(@PartyInputJson) j
+ CROSS APPLY OPENJSON(j.value) k
+ WHERE k.[key] COLLATE Latin1_General_100_BIN2 NOT IN(N'DetailID',N'AssignPeriodID',N'LetterNo',N'LetterDate',N'Custody',N'PhysicalExitDate',N'OccupancyDate'))
+ THROW 50001,N'توجد حقول غير معتمدة في بيانات التنفيذ.',1;
+ IF EXISTS(SELECT 1 FROM OPENJSON(@PartyInputJson) j
+ WHERE TRY_CONVERT(BIGINT,JSON_VALUE(j.value,'$.DetailID')) IS NULL
+ OR NULLIF(LTRIM(RTRIM(JSON_VALUE(j.value,'$.LetterNo'))),N'') IS NULL
+ OR DATALENGTH(JSON_VALUE(j.value,'$.LetterNo'))>400
+ OR TRY_CONVERT(DATE,JSON_VALUE(j.value,'$.LetterDate'),23) IS NULL
+ OR TRY_CONVERT(DATE,JSON_VALUE(j.value,'$.LetterDate'),23)>CONVERT(DATE,GETDATE())
+ OR TRY_CONVERT(DATE,JSON_VALUE(j.value,'$.PhysicalExitDate'),23) IS NULL
+ OR TRY_CONVERT(DATE,JSON_VALUE(j.value,'$.OccupancyDate'),23) IS NULL)
+ THROW 50001,N'بيانات الطرف أو الخطاب أو التواريخ غير صحيحة.',1;
  DECLARE @ExitInput TABLE(DetailID BIGINT PRIMARY KEY,PhysicalExitDate DATE NOT NULL);
  DECLARE @NewOccupancyInput TABLE(DetailID BIGINT PRIMARY KEY,OccupancyDate DATE NOT NULL,AssignPeriodID BIGINT NULL,LetterNo NVARCHAR(200),LetterDate DATE,Custody NVARCHAR(4000));
  INSERT @ExitInput SELECT DetailID,PhysicalExitDate FROM OPENJSON(@PartyInputJson) WITH(DetailID BIGINT,PhysicalExitDate DATE);
