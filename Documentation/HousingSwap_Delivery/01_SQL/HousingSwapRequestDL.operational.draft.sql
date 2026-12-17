@@ -1,0 +1,198 @@
+-- DRAFT ONLY. Original source blob dae29322fde799ead6bad3c07e51fb25453fce14
+-- Original sets 1-3 retained. New sets 4-8 require MVC binding and performance QA.
+THROW 51000,N'مسودة مصدر بيانات التبديل؛ لا تنفذ منفردة.',1;
+/*
+ALTER PROCEDURE [Housing].[HousingSwapRequestDL]
+      @pageName_ NVARCHAR(400)
+    , @idaraID   INT
+    , @entrydata INT
+    , @hostname  NVARCHAR(400)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF @pageName_ IS NULL OR @pageName_ <> N'HousingSwapRequest'
+        THROW 50001, N'الصفحة غير صحيحة.', 1;
+        IF @idaraID IS NULL OR @idaraID <= 0 OR @entrydata IS NULL
+            THROW 50001, N'بيانات المستخدم أو الإدارة غير صحيحة.', 1;
+
+        IF NOT EXISTS
+        (
+            SELECT 1 FROM dbo.Users u
+            INNER JOIN dbo.UsersDetails ud ON ud.usersID_FK = u.usersID
+            WHERE u.usersID = @entrydata AND u.usersActive = 1
+              AND ud.userActive = 1 AND ud.IdaraID = @idaraID
+        )
+            THROW 50001, N'المستخدم لا يتبع للإدارة الحالية.', 1;
+
+        IF NOT EXISTS
+        (
+            SELECT 1 FROM dbo.V_GetListUserPermission v
+            INNER JOIN dbo.ft_UserPagePermissions(@entrydata, N'HousingSwapRequest') p
+                ON p.permissionTypeName_E = v.permissionTypeName_E
+            WHERE v.userID = @entrydata AND v.menuName_E = N'HousingSwapRequest'
+              AND v.permissionTypeName_E IN (N'INSERTHOUSINGSWAPREQUEST', N'UPDATEHOUSINGSWAPREQUEST', N'CANCELHOUSINGSWAPREQUEST', N'SUBMITHOUSINGSWAPREQUEST',N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP')
+              AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK = @idaraID)
+              AND CAST(v.permissionStartDate AS DATE) <= CAST(GETDATE() AS DATE)
+              AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE) > CAST(GETDATE() AS DATE))
+        )
+            THROW 50001, N'عفوا لاتملك صلاحية لهذه العملية.', 1;
+
+    DECLARE @SwapPermissions TABLE(ActionName NVARCHAR(200) PRIMARY KEY);
+    INSERT @SwapPermissions
+    SELECT DISTINCT v.permissionTypeName_E
+    FROM dbo.V_GetListUserPermission v
+    JOIN dbo.ft_UserPagePermissions(@entrydata,N'HousingSwapRequest') p ON p.permissionTypeName_E=v.permissionTypeName_E
+    WHERE v.userID=@entrydata AND v.menuName_E=N'HousingSwapRequest'
+      AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@idaraID)
+      AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
+      AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE))
+      AND v.permissionTypeName_E IN(N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP');
+
+    -- Keep original result sets 1-3 and append operational data only.
+    -- DataSet 1: requests (DataSet 0 is returned by Masters_DataLoad).
+    SELECT r.housingSwapRequestID AS ActionID,
+           r.residentInfoID_FK AS residentInfoID,
+           CONCAT_WS(N' ', rd.firstName_A, rd.secondName_A, rd.thirdName_A, rd.lastName_A) AS fullname,
+           ri1.NationalID AS NationalID,
+           rd.generalNo_FK AS GeneralNo,
+           r.rootActionID_FK AS RootActionID,
+           r.sourceOccupancyActionID_FK AS LastActionID,
+           r.sourceBuildingDetailsID_FK AS buildingDetailsID,
+           b.buildingDetailsNo,
+           r.housingSwapTypeID_FK, t.housingSwapTypeName_A,
+           r.housingSwapRequestStatusID_FK, st.housingSwapRequestStatusName_A,
+           r.IsClosed, r.requestedBedrooms, r.requestedPreferences, r.requestReason,
+           r.decisionNumber, CONVERT(NVARCHAR(10), r.decisionDate, 23) AS decisionDate,
+           r.approvedByUsersID_FK, r.approvedAt, r.closedAt, r.closeReason,
+           CONVERT(VARCHAR(18), CONVERT(BINARY(8), r.rowVersion), 1) AS RowVersionToken,
+           r.IdaraID, r.entryDate, r.entryData, r.hostName,
+           r.secondResidentInfoID_FK, r.secondRootActionID_FK,
+           r.secondOccupancyActionID_FK, r.secondBuildingDetailsID_FK,
+           CASE WHEN r.secondResidentInfoID_FK IS NOT NULL THEN
+               CONCAT_WS(N' ', rd2.firstName_A, rd2.secondName_A, rd2.thirdName_A, rd2.lastName_A)
+           END AS secondFullname,
+           ri2.NationalID AS secondNationalID,
+           rd2.generalNo_FK AS secondGeneralNo,
+           b2.buildingDetailsNo AS secondBuildingDetailsNo,
+           CONVERT(NVARCHAR(10), r.consentDate, 23) AS consentDate,
+           r.consentReference
+    FROM Housing.HousingSwapRequest r
+    LEFT JOIN Housing.ResidentInfo ri1 ON ri1.residentInfoID = r.residentInfoID_FK
+    LEFT JOIN Housing.ResidentInfo ri2 ON ri2.residentInfoID = r.secondResidentInfoID_FK
+    INNER JOIN Housing.HousingSwapType t ON t.housingSwapTypeID = r.housingSwapTypeID_FK
+    INNER JOIN Housing.HousingSwapRequestStatus st ON st.housingSwapRequestStatusID = r.housingSwapRequestStatusID_FK
+    INNER JOIN Housing.BuildingDetails b ON b.buildingDetailsID = r.sourceBuildingDetailsID_FK
+    OUTER APPLY
+    (
+        SELECT TOP (1) d.firstName_A, d.secondName_A, d.thirdName_A, d.lastName_A, d.generalNo_FK
+        FROM Housing.ResidentDetails d
+        WHERE d.residentInfoID_FK = r.residentInfoID_FK AND d.IdaraId_FK = r.IdaraID
+        ORDER BY d.residentDetailsActive DESC, d.residentDetailsID DESC
+    ) rd
+    LEFT JOIN Housing.BuildingDetails b2 ON b2.buildingDetailsID = r.secondBuildingDetailsID_FK
+       AND b2.IdaraId_FK = r.IdaraID
+    OUTER APPLY
+    (
+        SELECT TOP (1) d.firstName_A, d.secondName_A, d.thirdName_A, d.lastName_A, d.generalNo_FK
+        FROM Housing.ResidentDetails d
+        WHERE d.residentInfoID_FK = r.secondResidentInfoID_FK AND d.IdaraId_FK = r.IdaraID
+        ORDER BY d.residentDetailsActive DESC, d.residentDetailsID DESC
+    ) rd2
+    WHERE r.IdaraID = @idaraID
+    ORDER BY r.housingSwapRequestID DESC;
+
+    -- DataSet 2: eligible occupants (selection only; SP revalidates).
+    SELECT w.ActionID, w.residentInfoID, w.fullname, w.GeneralNo,
+           w.buildingDetailsID, w.buildingDetailsNo, w.LastActionID,
+           w.LastActionTypeID, w.OccupentDate, ri.NationalID
+    FROM Housing.V_Occupant w
+    INNER JOIN Housing.ResidentInfo ri ON ri.residentInfoID = w.residentInfoID AND ri.residentInfoActive = 1
+    INNER JOIN Housing.BuildingDetails b ON b.buildingDetailsID = w.buildingDetailsID
+    WHERE w.IdaraId = @idaraID AND w.LastActionIdaraID = @idaraID
+      AND w.ResidentIdaraID = @idaraID AND w.LastActionTypeID = 2
+      AND b.IdaraId_FK = @idaraID AND b.buildingDetailsActive = 1
+      AND w.OccupentDate IS NOT NULL AND w.ExitDate IS NULL
+      AND NOT EXISTS (SELECT 1 FROM Housing.HousingSwapRequest r WHERE (r.residentInfoID_FK = w.residentInfoID OR r.secondResidentInfoID_FK = w.residentInfoID) AND r.IsClosed = 0)
+      AND NOT EXISTS (SELECT 1 FROM Housing.HousingSwapDetails d WHERE d.residentInfoID_FK = w.residentInfoID AND d.IsReleased = 0)
+    ORDER BY w.fullname, w.ActionID;
+
+    -- DataSet 3: swap types.
+    SELECT housingSwapTypeID, housingSwapTypeName_A
+    FROM Housing.HousingSwapType WHERE housingSwapTypeActive = 1
+      AND (IdaraID IS NULL OR IdaraID = @idaraID)
+    ORDER BY housingSwapTypeSequence, housingSwapTypeID;
+
+    -- DataSet 4: swap state, one row per request with a swap.
+    -- Readiness is informational, never authority to execute.
+    SELECT q.housingSwapRequestID AS ActionID,s.housingSwapID,s.housingSwapStatusID_FK,
+           st.housingSwapStatusName_A,s.IsClosed,s.startedAt,s.closedAt,s.closeReason,
+           CONVERT(VARCHAR(18),CONVERT(BINARY(8),s.rowVersion),1) AS SwapRowVersionToken,
+           pc.PartyCount,pc.PreparedCount,rc.ReservedCount,
+           CONVERT(BIT,CASE WHEN pc.PartyCount=CASE q.housingSwapTypeID_FK WHEN 1 THEN 1 WHEN 2 THEN 2 ELSE -1 END
+                AND pc.PreparedCount=pc.PartyCount AND rc.ReservedCount=2 THEN 1 ELSE 0 END) AS PreparationComplete,
+           CONVERT(BIT,CASE WHEN q.IsClosed=0 AND q.housingSwapRequestStatusID_FK=5 AND s.IsClosed=0 AND s.housingSwapStatusID_FK IN(1,2)
+                AND EXISTS(SELECT 1 FROM @SwapPermissions WHERE ActionName=N'CANCELHOUSINGSWAP') THEN 1 ELSE 0 END) AS CanRequestCancel,
+           CONVERT(BIT,0) AS CanExecute, -- fail closed until execution contract is approved and tested
+           CONVERT(BIT,0) AS CanPrepare -- fail closed until meter/cutoff contract is approved and tested
+    FROM Housing.HousingSwapRequest q
+    CROSS APPLY(SELECT TOP(1) x.* FROM Housing.HousingSwap x WHERE x.housingSwapRequestID_FK=q.housingSwapRequestID AND x.IdaraID=@idaraID ORDER BY x.IsClosed,x.housingSwapID DESC)s
+    JOIN Housing.HousingSwapStatus st ON st.housingSwapStatusID=s.housingSwapStatusID_FK
+    CROSS APPLY(SELECT COUNT_BIG(*) PartyCount,COUNT_BIG(CASE WHEN p.PreparationStatus=2 AND p.IsClosed=0 AND p.preparedAt IS NOT NULL AND p.FinancialCutoffDate IS NOT NULL THEN 1 END) PreparedCount
+       FROM Housing.HousingSwapDetails d OUTER APPLY(SELECT TOP(1) f.* FROM Housing.HousingSwapFinancialPreparation f WHERE f.housingSwapDetailsID_FK=d.housingSwapDetailsID AND f.IdaraID=@idaraID ORDER BY f.IsClosed,f.PreparationVersion DESC)p
+       WHERE d.housingSwapID_FK=s.housingSwapID AND d.IdaraID=@idaraID AND d.IsReleased=0)pc
+    CROSS APPLY(SELECT COUNT_BIG(*) ReservedCount FROM Housing.HousingSwapBuildingReservation r WHERE r.housingSwapID_FK=s.housingSwapID AND r.IdaraID=@idaraID AND r.IsReleased=0)rc
+    WHERE q.IdaraID=@idaraID;
+
+    -- DataSet 5: eligible vacant homes, only for users with reservation permission.
+    SELECT b.buildingDetailsID,b.buildingDetailsNo
+    FROM Housing.V_GetGeneralListForBuilding b
+    WHERE b.BuildingIdaraID=@idaraID AND b.buildingDetailsActive=1 AND b.LastActionTypeID=5
+      AND EXISTS(SELECT 1 FROM @SwapPermissions WHERE ActionName=N'RESERVEHOUSINGSWAP')
+      AND NOT EXISTS(SELECT 1 FROM Housing.HousingSwapBuildingReservation r WHERE r.buildingDetailsID_FK=b.buildingDetailsID AND r.IsReleased=0)
+      AND NOT EXISTS(SELECT 1 FROM Housing.V_Occupant w WHERE w.buildingDetailsID=b.buildingDetailsID)
+      AND NOT EXISTS(SELECT 1 FROM Housing.V_WaitingList w WHERE w.buildingDetailsID=b.buildingDetailsID AND w.LastActionTypeID IN(38,40,45,46,47,57,58))
+    ORDER BY b.buildingDetailsNo,b.buildingDetailsID;
+
+    -- DataSet 6: per-party preparation and waiting-list classification.
+    SELECT s.housingSwapRequestID_FK AS ActionID,s.housingSwapID,d.housingSwapDetailsID,d.residentInfoID_FK,
+           d.fromBuildingDetailsID_FK,d.toBuildingDetailsID_FK,d.rootActionID_FK,d.oldOccupancyActionID_FK,
+           wc.waitingClassID,wc.waitingClassName_A,
+           CONVERT(BIT,CASE WHEN wc.waitingClassID IS NULL THEN NULL WHEN wc.idara_FK IS NULL THEN 0 ELSE 1 END) AS IsSideWaitingList,
+           p.housingSwapFinancialPreparationID,p.PreparationStatus,p.OccupancyStartDate,p.FinancialCutoffDate,p.preparedAt,
+           d.finalExitActionID_FK,d.newOccupancyActionID_FK
+    FROM Housing.HousingSwap s JOIN Housing.HousingSwapDetails d ON d.housingSwapID_FK=s.housingSwapID
+    JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
+    JOIN Housing.BuildingAction a ON a.buildingActionID=d.rootActionID_FK AND a.IdaraId_FK=@idaraID AND a.residentInfoID_FK=d.residentInfoID_FK
+    LEFT JOIN Housing.WaitingClass wc ON wc.waitingClassID=a.buildingActionExtraType1 AND (wc.idara_FK IS NULL OR wc.idara_FK=@idaraID)
+    OUTER APPLY(SELECT TOP(1) f.* FROM Housing.HousingSwapFinancialPreparation f WHERE f.housingSwapDetailsID_FK=d.housingSwapDetailsID AND f.IdaraID=@idaraID ORDER BY f.IsClosed,f.PreparationVersion DESC)p
+    WHERE s.IdaraID=@idaraID AND d.IdaraID=@idaraID AND s.IsClosed=0 AND d.IsReleased=0;
+
+    -- DataSet 7: meter progress per reserved home. No fake reads for no meters.
+    -- Counts use active attachments as in existing custody SP; reconcile fixed
+    -- charge/non-reading meter types before enabling preparation.
+    SELECT s.housingSwapRequestID_FK AS ActionID,s.housingSwapID,r.housingSwapBuildingReservationID,r.buildingDetailsID_FK,
+           COUNT_BIG(DISTINCT m.meterID_FK) AS RequiredMeterCount,
+           COUNT_BIG(DISTINCT CASE WHEN sr.IsActive=1 AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL THEN m.meterID_FK END) AS ApprovedMeterCount
+    FROM Housing.HousingSwap s JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
+    JOIN Housing.HousingSwapBuildingReservation r ON r.housingSwapID_FK=s.housingSwapID AND r.IdaraID=@idaraID AND r.IsReleased=0
+    LEFT JOIN Housing.MeterForBuilding m ON m.buildingDetailsID_FK=r.buildingDetailsID_FK AND m.IdaraID_FK=@idaraID AND m.meterForBuildingActive=1
+      AND (m.meterForBuildingEndDate IS NULL OR CONVERT(DATE,m.meterForBuildingEndDate)>CONVERT(DATE,GETDATE()))
+    LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID AND sr.meterID_FK=m.meterID_FK AND sr.IdaraID=@idaraID AND sr.IsActive=1
+    WHERE s.IdaraID=@idaraID AND s.IsClosed=0
+    GROUP BY s.housingSwapRequestID_FK,s.housingSwapID,r.housingSwapBuildingReservationID,r.buildingDetailsID_FK;
+
+    -- DataSet 8: current balance groups, no amounts exposed beyond existing
+    -- page authorization scope. This is live status, not historical clearance.
+    SELECT s.housingSwapRequestID_FK AS ActionID,s.housingSwapID,d.housingSwapDetailsID,
+           COUNT_BIG(CASE WHEN v.Remaining>0 THEN 1 END) AS DebtGroups,
+           COUNT_BIG(CASE WHEN v.Remaining<0 THEN 1 END) AS SurplusGroups,
+           COUNT_BIG(CASE WHEN v.Remaining IS NULL OR v.BillChargeTypeID IS NULL THEN 1 END) AS InvalidGroups
+    FROM Housing.HousingSwap s JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
+    JOIN Housing.HousingSwapDetails d ON d.housingSwapID_FK=s.housingSwapID AND d.IdaraID=@idaraID AND d.IsReleased=0
+    JOIN Housing.V_SumBillsTotalPriceAndTotalPaidForResident v ON v.residentInfoID=d.residentInfoID_FK AND v.idaraID=@idaraID
+       AND (v.buildingDetailsID=d.fromBuildingDetailsID_FK OR v.buildingDetailsID IS NULL)
+    WHERE s.IdaraID=@idaraID AND s.IsClosed=0
+    GROUP BY s.housingSwapRequestID_FK,s.housingSwapID,d.housingSwapDetailsID;
+    -- Absent balance row does not by itself prove clearance.
+END;
+*/
