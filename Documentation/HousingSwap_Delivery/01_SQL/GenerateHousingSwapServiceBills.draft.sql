@@ -9,6 +9,9 @@ AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON;
  IF @@TRANCOUNT<>1 OR XACT_STATE()<>1 THROW 50001,N'تتطلب العملية معاملة التحضير.',1;
+ -- Internal worker: require caller-owned financial coordination lock.
+ IF @IdaraID IS NULL OR @IdaraID<=0 OR APPLOCK_MODE(N'public',CONCAT(N'Housing.BillingWriter:',@IdaraID),N'Transaction')<>N'Exclusive'
+ THROW 50001,N'لم يتم حجز المعالجة المالية للتحضير.',1;
  DECLARE @Action NVARCHAR(20)=N'GENERATE',@ExitRequestActionID BIGINT=NULL,
  @ResidentInfoID BIGINT,@GeneralNo BIGINT,@BuildingDetailsID BIGINT,@OccupentDate DATE;
  SELECT @ResidentInfoID=d.residentInfoID_FK,@BuildingDetailsID=d.fromBuildingDetailsID_FK,
