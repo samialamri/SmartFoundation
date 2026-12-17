@@ -1120,23 +1120,84 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             // نموذج التنفيذ النهائي: عرض بيانات الطلب فقط حتى اعتماد مصدر
             // تواريخ الاستلام والتسكين ومحاضر العهدة لكل طرف.
             // لا نرسل JSON من حقل قابل للتحرير ولا نفترض أرقام محاضر أو فترات تخصيص.
-            var ExecuteSwapFields = new List<FieldConfig>
+            // Bind execution identifiers from the scoped party dataset only.
+            // Do not accept an arbitrary party or allocation period from a text field.
+            if (operationalContract && canExecuteSwap &&
+                HasColumns(dt6, "ActionID", "housingSwapDetailsID", "residentInfoID_FK",
+                    "housingSwapID", "IsSideWaitingList", "EligiblePeriodCount", "CandidateAssignPeriodID") &&
+                HasColumns(dt4, "ActionID", "housingSwapID"))
             {
-                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
-                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "EXECUTEHOUSINGSWAP" },
-                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
-                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
-                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
-                new FieldConfig { Name = rowIdField, Type = "hidden" },
-                new FieldConfig { Name = "p01", Type = "hidden" },
-                new FieldConfig { Name = "p24", Type = "hidden" },
-                new FieldConfig { Name = "p31", Type = "hidden" },
-                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
-                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
-            };
-            var ExecuteSwapAction = new TableAction
+                var executionParties = dt6!.AsEnumerable()
+                    .GroupBy(r => r["ActionID"].ToString() ?? "")
+                    .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+                foreach (var row in rowsList)
+                {
+                    foreach (var key in new[] { "p33", "p34", "p46", "p47" }) row[key] = null;
+                    if (!row.TryGetValue("ActionID", out var id) || id == null ||
+                        !row.TryGetValue("housingSwapTypeID_FK", out var type) ||
+                        !row.TryGetValue("SwapStatusID", out var status) || status?.ToString() != "2" ||
+                        !executionParties.TryGetValue(id.ToString() ?? "", out var parties))
+                        continue;
+                    int expected = type?.ToString() == "1" ? 1 : type?.ToString() == "2" ? 2 : 0;
+                    if (expected == 0 || parties.Count != expected ||
+                        parties.Any(x => x.IsNull("housingSwapDetailsID") || x.IsNull("residentInfoID_FK") ||
+                            x.IsNull("housingSwapID") || x["IsSideWaitingList"] is not bool ||
+                            (!(bool)x["IsSideWaitingList"] &&
+                             (x["EligiblePeriodCount"].ToString() != "1" || x.IsNull("CandidateAssignPeriodID")))))
+                        continue;
+                    var ordered = parties.OrderBy(x => Convert.ToInt64(x["housingSwapDetailsID"])).ToList();
+                    if (ordered.Select(x => x["housingSwapDetailsID"].ToString()).Distinct().Count() != expected ||
+                        ordered.Select(x => x["residentInfoID_FK"].ToString()).Distinct().Count() != expected ||
+                        ordered.Select(x => x["housingSwapID"].ToString()).Distinct().Count() != 1)
+                        continue;
+                    // IDs are sorted consistently, but display names must be bound
+                    // from the same party rows, not the request's first/second labels.
+                    row["p33"] = ordered[0]["housingSwapDetailsID"].ToString();
+                    row["p34"] = (bool)ordered[0]["IsSideWaitingList"] ? null : ordered[0]["CandidateAssignPeriodID"].ToString();
+                    if (expected == 2)
+                    {
+                        row["p46"] = ordered[1]["housingSwapDetailsID"].ToString();
+                        row["p47"] = (bool)ordered[1]["IsSideWaitingList"] ? null : ordered[1]["CandidateAssignPeriodID"].ToString();
+                    }
+                    // No readiness flag is enabled by candidate allocation context.
+                }
+            }
+
+            List<FieldConfig> BuildExecuteSwapFields(bool exchange)
             {
-                Label = "تنفيذ تبديل السكن",
+                var fields = new List<FieldConfig>
+                {
+                    new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                    new FieldConfig { Name = "ActionType", Type = "hidden", Value = "EXECUTEHOUSINGSWAP" },
+                    new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                    new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                    new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                    new FieldConfig { Name = rowIdField, Type = "hidden" },
+                    new FieldConfig { Name = "p01", Type = "hidden" },
+                    new FieldConfig { Name = "p24", Type = "hidden" },
+                    new FieldConfig { Name = "p31", Type = "hidden" },
+                    new FieldConfig { Name = "p33", Type = "hidden" },
+                    new FieldConfig { Name = "p34", Type = "hidden" },
+                    new FieldConfig { Name = "p43", Label = "رقم خطاب الطرف الأول", Type = "text", Required = true, MaxLength = 200, ColCss = "6" },
+                    new FieldConfig { Name = "p44", Label = "تاريخ خطاب الطرف الأول", Type = "date", Required = true, Calendar = "gregorian", ColCss = "6" },
+                    new FieldConfig { Name = "p45", Label = "جرد عهدة الطرف الأول", Type = "textarea", MaxLength = 4000, ColCss = "12" }
+                };
+                if (exchange)
+                {
+                    fields.AddRange(new List<FieldConfig>
+                    {
+                        new FieldConfig { Name = "p46", Type = "hidden" },
+                        new FieldConfig { Name = "p47", Type = "hidden" },
+                        new FieldConfig { Name = "p48", Label = "رقم خطاب الطرف الثاني", Type = "text", Required = true, MaxLength = 200, ColCss = "6" },
+                        new FieldConfig { Name = "p49", Label = "تاريخ خطاب الطرف الثاني", Type = "date", Required = true, Calendar = "gregorian", ColCss = "6" },
+                        new FieldConfig { Name = "p50", Label = "جرد عهدة الطرف الثاني", Type = "textarea", MaxLength = 4000, ColCss = "12" }
+                    });
+                }
+                return fields;
+            }
+            TableAction BuildExecuteSwapAction(bool exchange) => new TableAction
+            {
+                Label = exchange ? "تنفيذ التبادل بين مستفيدين" : "تنفيذ التبديل إلى منزل شاغر",
                 Icon = "fa-solid fa-right-left",
                 Color = "success",
                 IsEdit = true,
@@ -1145,13 +1206,13 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 OnBeforeOpenJs = "sfRouteEditForm(table, act);",
                 OpenForm = new FormConfig
                 {
-                    FormId = "HousingSwapExecuteFields",
+                    FormId = exchange ? "HousingSwapExecuteExchangeFields" : "HousingSwapExecuteVacantFields",
                     Title = "تنفيذ تبديل السكن",
                     Method = "post",
                     ActionUrl = "/crud/update",
                     SubmitText = "تنفيذ",
                     CancelText = "رجوع",
-                    Fields = ExecuteSwapFields
+                    Fields = BuildExecuteSwapFields(exchange)
                 },
                 RequireSelection = true,
                 MinSelection = 1,
@@ -1161,14 +1222,17 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     AppliesTo = "any",
                     DisableWhenAny = new List<TableActionRule>
                     {
+                        new TableActionRule { Field = "housingSwapTypeID_FK", Op = "notin", Value = exchange ? "2" : "1", Message = "نوع التبديل غير مطابق", Priority = 3 },
                         new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "5", Message = "الطلب ليس قيد التبديل", Priority = 3 },
                         new TableActionRule { Field = "SwapStatusID", Op = "notin", Value = "2", Message = "لم يكتمل التحضير المالي", Priority = 3 },
                         new TableActionRule { Field = "SwapCanExecute", Op = "notin", Value = "1", Message = "لم تستكمل شروط التنفيذ", Priority = 3 }
                     }
                 }
             };
-            // Intentional: no toolbar binding, no p33/p34 payload,
-            // no activation until the verified party/document contract is available.
+            var ExecuteVacantSwapAction = BuildExecuteSwapAction(false);
+            var ExecuteExchangeSwapAction = BuildExecuteSwapAction(true);
+            // Both remain detached from toolbar until party display, genuine
+            // documents, dates, row hydration and SQL integration are verified.
 
             var page = new SmartPageViewModel
             {
