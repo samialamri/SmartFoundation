@@ -1,7 +1,7 @@
 {
   "status": "REVIEW_ONLY_NOT_DEPLOYABLE",
   "baseline": "eb3932bc71caf71161502186da332d0f32a3a8db",
-  "source_commit": "9952c8e02980ce424db0c14648c47b2b8fa8b1b9",
+  "source_commit": "bf5ed1d0d8984a0885869ef18f355c97ad51733a",
   "scope": "HousingSwap only",
   "files": [
     {
@@ -42,8 +42,8 @@
     },
     {
       "path": "01_SQL/ExecuteHousingSwap.integrated.draft.sql",
-      "blob": "ad8c33f1a3bb706802d59a87d456e71a944f84c6",
-      "chars": 52650,
+      "blob": "f9a8d1243c1238abd3f3311469e0a33a3b16d634",
+      "chars": 55771,
       "hardStop": true
     },
     {
@@ -102,11 +102,12 @@
     "Shared writer coverage is not proven; no general patches authorized",
     "ResidentDetails name columns verified; FieldConfig and actual MVC build still pending",
     "Scoped claim snapshot and NULL-home grouping implemented in candidate; compile and concurrency verification still pending; no existing prepared rows backfilled",
-    "Retained periodic invoice role1 and allocation reference integrated; nonzero fee overlap, physical cutover day and authorization remain fail-closed; no runtime tests"
+    "Retained periodic invoice role1 and allocation reference integrated; nonzero fee overlap, physical cutover day and authorization remain fail-closed; no runtime tests",
+    "Native audit/exit permissions and HFA/HUPR scoped lock keys reused in execution candidate; verify permission model and lock ordering, import and other nonparticipating writers, handover day billing policy; runtime guards retained."
   ],
   "compile_rehearsal": {
     "path": "04_QA/SQL_Compile_Only.sql",
-    "blob": "363a6caa21fbfcf4cfc1857d03a1a79037e92bd4",
+    "blob": "128f367539eb4c221680b498bce6b71ac9a10557",
     "objects": 9,
     "mode": "ISOLATED_TEST_DATABASE_DEFINITION_AND_METADATA_REFRESH_ROLLBACK_ONLY",
     "status": "GENERATED_NOT_EXECUTED",
