@@ -198,13 +198,13 @@ BEGIN
  IF EXISTS(SELECT 1 FROM @HSMPeriodic WHERE Classification=N'REQUIRES_RECONCILIATION')
  OR EXISTS(SELECT SwapReadID FROM @HSMPeriodic GROUP BY SwapReadID HAVING COUNT(*)>1)
  THROW 50001,N'توجد فاتورة دورية غير مطابقة أو متداخلة؛ يلزم مراجعة مالية.',1;
- -- Candidate only: retaining a baseline monthly bill requires no mutation of
- -- the bill, read, payment, or deduction report. LinkRole=1 may be used after
- -- integration review; cancellation must leave it untouched.
- -- Keep existing hard stop: fee policy, coverage, historical bills and writers
- -- must be proven before permitting the additional delta invoice.
- IF EXISTS(SELECT 1 FROM @HSMPeriodic)
- THROW 51000,N'الفاتورة الدورية صالحة مبدئيا؛ لم يعتمد بعد تكامل فاتورة فرق الاستهلاك.',1;
+ -- Existing native monthly invoice remains active and is linked as role 1
+ -- only after the financial activation guard. It is never canceled here.
+ -- Reject any existing mutation ownership or conflicting preparation link.
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z JOIN @HSMOutgoing x ON x.SwapReadID=z.SwapReadID
+ JOIN Housing.HousingSwapBillLink l WITH(UPDLOCK,HOLDLOCK) ON l.BillsID_FK=z.BillID
+ WHERE (l.IsActive=1 AND l.LinkRole>1) OR l.housingSwapFinancialPreparationID_FK=x.PrepID)
+ THROW 50001,N'توجد ملكية مالية سابقة للفاتورة الدورية؛ يلزم التحقق.',1;
 
  -- Reuse the original calculator, without a new MeterRead yet: sentinel -1
  -- excludes no existing positive identity; require exact returned baseline.
@@ -372,10 +372,15 @@ SELECT N'[Housing].[ResidentRentExemption]',N'HOUSINGSWAP_PREPARATION',residentR
 FROM Housing.HousingSwapExemptionClosure WHERE housingSwapFinancialPreparationID_FK=@PrepID AND IsActive=1;
  DELETE @Pending WHERE ID=@PrepID;
  END;
- -- Candidate meter write implementation: scope separated from current fixed/estimated worker.
- -- Remains disabled pending revalidation after other workers, period coverage, tariff/fee policy,
- -- cancellation and writer concurrency; do not remove the global hard stop.
- IF 1=0
+ -- Meter write core: scope separated from current fixed/estimated worker.
+ -- The global activation guard above remains; no production enablement.
+ -- Link only positively classified existing monthly invoices as immutable role 1.
+ INSERT Housing.HousingSwapBillLink(housingSwapFinancialPreparationID_FK,BillsID_FK,LinkRole,IsActive,IdaraID,entryData,hostName)
+ SELECT x.PrepID,z.BillID,1,1,@Idara,@Actor,@Host
+ FROM @HSMPeriodic z JOIN @HSMOutgoing x ON x.SwapReadID=z.SwapReadID
+ WHERE z.Classification=N'RETAIN_BASELINE_MONTHLY';
+ IF @@ROWCOUNT<>(SELECT COUNT(*) FROM @HSMPeriodic)
+ THROW 50002,N'تعذر حفظ روابط الفواتير الدورية الأصلية.',1;
  BEGIN
 
  DECLARE @HSMWriteTodo TABLE(ID BIGINT PRIMARY KEY);
@@ -398,13 +403,29 @@ FROM Housing.HousingSwapExemptionClosure WHERE housingSwapFinancialPreparationID
  WHERE b.buildingDetailsID=@HSMHome AND b.IdaraId_FK=@Idara AND b.buildingDetailsActive=1;
  IF @HSMHomeNo IS NULL OR @Cutoff<>CONVERT(DATE,GETDATE()) OR @HSMFrom>@Cutoff
  THROW 50001,N'بيانات فترة فاتورة التبديل غير صحيحة.',1;
- -- Fail closed if any same-month claim exists: split/fee reconciliation is separate.
+ -- Only the exact retained baseline invoice is permitted. All other overlap
+ -- remains fail-closed; no guessed historical split or duplicate fee rule.
  IF EXISTS(SELECT 1 FROM Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
  WHERE b.meterID=@HSMMeter AND b.BillActive=1
  AND (b.PeriodYear IS NULL OR b.PeriodMonth IS NULL
  OR (b.PeriodYear=YEAR(@Cutoff) AND b.PeriodMonth=MONTH(@Cutoff))
- OR b.BillsToDate>=@HSMFrom))
+ OR b.BillsToDate>=@HSMFrom)
+ AND NOT EXISTS(SELECT 1 FROM @HSMPeriodic z
+ WHERE z.SwapReadID=@HSMID AND z.BillID=b.BillsID AND z.Classification=N'RETAIN_BASELINE_MONTHLY'))
  THROW 50001,N'توجد فاتورة خدمات متداخلة تحتاج تسوية.',1;
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z LEFT JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=z.BillID
+ WHERE z.SwapReadID=@HSMID AND (b.BillsID IS NULL OR ISNULL(b.BillActive,0)<>1
+ OR ISNULL(b.meterReadID,-1)<>@HSMBaseline OR ISNULL(b.CurrentRead,-1)<>@HSMOld
+ OR ISNULL(b.meterID,-1)<>@HSMMeter OR ISNULL(b.residentInfoID_FK,-1)<>@HSMResident
+ OR ISNULL(b.generalNo_FK,-1)<>@HSMGeneral OR ISNULL(b.buildingDetailsID,-1)<>@HSMHome
+ OR ISNULL(b.idaraID_FK,-1)<>@Idara OR ISNULL(b.BillTypeID_FK,-1)<>2
+ OR ISNULL(b.PeriodYear,-1)<>YEAR(@Cutoff) OR ISNULL(b.PeriodMonth,-1)<>MONTH(@Cutoff)))
+ THROW 50001,N'تغيرت الفاتورة الدورية الأصلية أثناء التحضير.',1;
+ -- A native calculator nonzero service fee on top of the retained invoice
+ -- requires approved fee treatment. Do not suppress or duplicate it.
+ IF EXISTS(SELECT 1 FROM @HSMPeriodic z JOIN @HSMQuote q ON q.SwapReadID=z.SwapReadID
+ WHERE z.SwapReadID=@HSMID AND (q.ServicePrice<>0 OR q.ServiceTax<>0))
+ THROW 50001,N'تحتاج رسوم الخدمة مع الفاتورة الدورية إلى تسوية معتمدة.',1;
  IF NOT EXISTS(SELECT 1 FROM Housing.HousingSwapMeterRead sr WITH(UPDLOCK,HOLDLOCK)
  WHERE sr.housingSwapMeterReadID=@HSMID AND sr.IdaraID=@Idara AND sr.IsActive=1
  AND sr.approvedAt IS NOT NULL AND sr.approvedBy IS NOT NULL
