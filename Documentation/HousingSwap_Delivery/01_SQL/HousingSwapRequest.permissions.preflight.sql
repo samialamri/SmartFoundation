@@ -5,7 +5,10 @@ INSERT @Actions VALUES
 (N'RESERVEHOUSINGSWAP',N'حجز منازل التبديل'),
 (N'PREPAREHOUSINGSWAP',N'التحضير المالي للتبديل'),
 (N'EXECUTEHOUSINGSWAP',N'تنفيذ تبديل السكن'),
-(N'CANCELHOUSINGSWAP',N'إلغاء عملية تبديل السكن');
+(N'CANCELHOUSINGSWAP',N'إلغاء عملية تبديل السكن'),
+(N'INSERTHOUSINGSWAPMETERREAD',N'تسجيل قراءة عداد التبديل'),
+(N'UPDATEHOUSINGSWAPMETERREAD',N'تعديل قراءة عداد التبديل'),
+(N'APPROVEHOUSINGSWAPMETERREAD',N'اعتماد قراءة عداد التبديل');
 SELECT m.menuID,m.menuName_E,m.programID_FK,m.PageLvl,m.menuActive,
  md.menuDistributorID,md.isDenied,md.menuDistributorActive,d.distributorID,d.distributorCode,d.distributorActive
 FROM dbo.Menu m LEFT JOIN dbo.MenuDistributor md ON md.menuID_FK=m.menuID
