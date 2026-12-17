@@ -83,6 +83,11 @@ BEGIN
  WHERE l.IsActive=1 AND l.IdaraID=@IdaraID;
  IF EXISTS(SELECT 1 FROM Housing.HousingSwapBillLink l JOIN @CancelParty p ON p.PrepID=l.housingSwapFinancialPreparationID_FK WHERE l.IsActive=1 AND l.IdaraID<>@IdaraID)
  THROW 50001,N'أثر مالي خارج نطاق الإدارة.',1;
+ -- Reject missing invoices and unknown roles before any compensation.
+ IF EXISTS(SELECT 1 FROM @CancelBill c
+ LEFT JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=c.BillID
+ WHERE b.BillsID IS NULL OR c.RoleID IS NULL OR c.RoleID NOT IN(1,2,3,4))
+ THROW 50001,N'توجد روابط فواتير مفقودة أو غير معتمدة في تحضير التبديل.',1;
  -- Role 1: pre-existing invoice, NEVER cancel it.
  -- Role 2: newly created claim, cancel without reversing actual settlement.
  -- Roles 3/4: replacement and corrective children require complete lineage.
@@ -147,6 +152,14 @@ BEGIN
  THROW 50001,N'توجد فاتورة مرتبطة بقراءة التبديل خارج نطاق الإلغاء.',1;
  -- Conservative: any report detail (including draft/canceled) blocks until report policy is reviewed.
  -- Existing real payments are not canceled; refund and settlement dependencies remain pending.
+ -- Reject missing meter baselines before deactivating a prepared exit read.
+ IF EXISTS(SELECT 1 FROM @CancelRead c
+ JOIN Housing.HousingSwapMeterRead s ON s.housingSwapMeterReadID=c.SwapReadID
+ LEFT JOIN Housing.MeterRead b WITH(UPDLOCK,HOLDLOCK) ON b.meterReadID=s.baselineMeterReadID_FK
+ WHERE c.ExitReadID IS NOT NULL AND
+ (b.meterReadID IS NULL OR ISNULL(b.meterReadActive,0)<>1
+ OR ISNULL(b.meterID_FK,-1)<>s.meterID_FK OR ISNULL(b.IdaraID_FK,-1)<>@IdaraID))
+ THROW 50001,N'تغيرت القراءة المرجعية؛ لا يمكن استعادة حالة العداد بأمان.',1;
  -- Before enabling: verify no issued deduction report, downstream settlement,
  -- refund or transfer depends on these claims/credits, and prove compatible
  -- locks with all financial and meter writers. No guess or broad reversal.
