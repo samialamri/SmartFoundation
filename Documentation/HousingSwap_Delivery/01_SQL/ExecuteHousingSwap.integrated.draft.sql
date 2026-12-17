@@ -267,9 +267,34 @@ IF EXISTS(SELECT 1 FROM @OutParty p JOIN Housing.HousingSwapBillLink l ON l.hous
  OR (b.entryDate>=f.preparedAt AND NOT EXISTS(SELECT 1 FROM Housing.HousingSwapBillLink l
  WHERE l.housingSwapFinancialPreparationID_FK=p.PrepID AND l.BillsID_FK=b.BillsID AND l.IsActive=1 AND l.IdaraID=@IdaraID)))
  THROW 50001,N'توجد مطالبة مالية جديدة أو تجاوز لتاريخ القطع؛ يلزم مراجعة التحضير.',1;
- -- Re-run the existing @GateBalance query AFTER these checks and before writes.
- -- Do not reuse the earlier materialized @GateBalance. Payment/settlement
- -- writers must also participate in the coordination contract.
+ -- Recompute clearance after claim/read freshness checks, immediately before writes.
+ -- The shared writer protocol must also cover payment and settlement writers.
+ DELETE FROM @GateBalance;
+INSERT @GateBalance
+SELECT v.residentInfoID,v.buildingDetailsID,v.BillChargeTypeID,
+ CONVERT(DECIMAL(38,2),v.SumBillsTotalPrice),CONVERT(DECIMAL(38,2),v.SumTotalPaidBills),
+ CONVERT(DECIMAL(38,2),v.Remaining)
+FROM Housing.V_SumBillsTotalPriceAndTotalPaidForResident v
+JOIN @GateParties p ON p.ResidentID=v.residentInfoID
+WHERE v.idaraID=@IdaraID AND (v.buildingDetailsID=p.HomeID OR v.buildingDetailsID IS NULL);
+IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
+ OR EXISTS(SELECT 1 FROM @GateBalance GROUP BY ResidentID,HomeID,ChargeID HAVING COUNT(*)>1)
+ THROW 50002,N'نتائج مجموعات الأرصدة غير متسقة.',1;
+ SET @GateDebtCount=(SELECT COUNT(*) FROM @GateBalance WHERE Remaining>0);
+ SET @GateSurplusCount=(SELECT COUNT(*) FROM @GateBalance WHERE Remaining<0);
+ SET @GateIsCleared=CASE WHEN @GateDebtCount=0 AND @GateSurplusCount=0 THEN 1 ELSE 0 END;
+ IF @GateIsCleared=0
+ THROW 50001,N'تغير الرصيد المالي بعد التحقق؛ يلزم تصفية المديونيات والفوائض.',1;
+ -- Require every tracked generated claim to have a corresponding ledger group.
+ IF EXISTS(SELECT 1 FROM @OutParty p
+ JOIN Housing.HousingSwapBillLink l ON l.housingSwapFinancialPreparationID_FK=p.PrepID AND l.IsActive=1 AND l.LinkRole=2
+ LEFT JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=l.BillsID_FK
+ WHERE b.BillsID IS NULL OR ISNULL(b.BillActive,0)<>1
+ OR ISNULL(b.idaraID_FK,-1)<>@IdaraID OR ISNULL(b.residentInfoID_FK,-1)<>p.ResidentID
+ OR ISNULL(b.buildingDetailsID,-1)<>p.HomeID OR b.TotalPrice IS NULL OR b.TotalPrice<0
+ OR NOT EXISTS(SELECT 1 FROM @GateBalance g WHERE g.ResidentID=p.ResidentID
+ AND g.HomeID=p.HomeID AND g.ChargeID=b.BillChargeTypeID_FK))
+ THROW 50001,N'توجد مطالبة محضرة غير ممثلة في مجموعات الرصيد.',1;
  -- Pending: exact persisted claim snapshot (amount/type/date edits, cancellation
  -- of pre-existing claims), tariff metadata drift, historical coverage,
  -- physical custody and dates; do not treat zero balance as sufficient.
