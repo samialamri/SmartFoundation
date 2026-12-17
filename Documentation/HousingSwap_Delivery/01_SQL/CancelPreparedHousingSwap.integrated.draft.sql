@@ -127,6 +127,22 @@ BEGIN
  AND NOT EXISTS(SELECT 1 FROM Housing.BuildingPayment other WITH(UPDLOCK,HOLDLOCK) WHERE other.deductListID_FK=b.deductListID_FK AND other.paymentID<>b.paymentID);
  IF EXISTS(SELECT 1 FROM Housing.HousingSwapExemptionPaymentLink x JOIN @CancelBill l ON l.LinkID=x.housingSwapBillLinkID_FK WHERE NOT EXISTS(SELECT 1 FROM @CancelCredit c WHERE c.LinkID=x.residentRentExemptionPaymentID_FK))
  THROW 50001,N'تعذر إثبات ملكية سدادات الإعفاء المحضرة.',1;
+ -- Additional cancellation guards: preserve original payments and report history.
+ IF EXISTS(SELECT 1 FROM @CancelBill c JOIN Housing.DeductListReportDetails d WITH(UPDLOCK,HOLDLOCK)
+ ON d.BillsID_FK=c.BillID WHERE c.RoleID IN(2,3,4))
+ THROW 50001,N'توجد مطالبة مرتبطة بمسير استقطاع؛ يلزم مراجعة الإلغاء المالي.',1;
+ IF EXISTS(SELECT 1 FROM @CancelRead c JOIN Housing.MeterRead m ON m.meterReadID=c.ExitReadID
+ JOIN Housing.MeterRead later WITH(UPDLOCK,HOLDLOCK) ON later.meterID_FK=m.meterID_FK
+ WHERE later.meterReadActive=1 AND later.meterReadID<>m.meterReadID AND
+ (COALESCE(later.dateOfRead,later.entryDate)>COALESCE(m.dateOfRead,m.entryDate)
+ OR (COALESCE(later.dateOfRead,later.entryDate)=COALESCE(m.dateOfRead,m.entryDate) AND later.meterReadID>m.meterReadID)))
+ THROW 50001,N'توجد قراءة لاحقة لقراءة التبديل؛ يلزم مراجعة الإلغاء.',1;
+ IF EXISTS(SELECT 1 FROM @CancelRead c JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
+ ON b.meterReadID=c.ExitReadID AND b.BillActive=1 WHERE NOT EXISTS(
+ SELECT 1 FROM @CancelBill cb WHERE cb.BillID=b.BillsID AND cb.RoleID=2))
+ THROW 50001,N'توجد فاتورة مرتبطة بقراءة التبديل خارج نطاق الإلغاء.',1;
+ -- Conservative: any report detail (including draft/canceled) blocks until report policy is reviewed.
+ -- Existing real payments are not canceled; refund and settlement dependencies remain pending.
  -- Before enabling: verify no issued deduction report, downstream settlement,
  -- refund or transfer depends on these claims/credits, and prove compatible
  -- locks with all financial and meter writers. No guess or broad reversal.
