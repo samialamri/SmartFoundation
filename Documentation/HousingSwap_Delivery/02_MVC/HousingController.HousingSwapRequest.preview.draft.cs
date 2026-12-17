@@ -56,6 +56,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             bool canCANCELHOUSINGSWAPREQUEST = false;
             bool canSUBMITHOUSINGSWAPREQUEST = false;
             bool canReserveSwap = false, canPrepareSwap = false, canExecuteSwap = false, canCancelSwap = false;
+            bool canInsertSwapRead = false, canUpdateSwapRead = false, canApproveSwapRead = false;
 
             // صلاحيات
             foreach (DataRow row in permissionTable.Rows)
@@ -69,9 +70,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 if (permissionName == "PREPAREHOUSINGSWAP") canPrepareSwap = true;
                 if (permissionName == "EXECUTEHOUSINGSWAP") canExecuteSwap = true;
                 if (permissionName == "CANCELHOUSINGSWAP") canCancelSwap = true;
+                if (permissionName == "INSERTHOUSINGSWAPMETERREAD") canInsertSwapRead = true;
+                if (permissionName == "UPDATEHOUSINGSWAPMETERREAD") canUpdateSwapRead = true;
+                if (permissionName == "APPROVEHOUSINGSWAPMETERREAD") canApproveSwapRead = true;
             }
 
-            if (!canINSERTHOUSINGSWAPREQUEST && !canUPDATEHOUSINGSWAPREQUEST && !canCANCELHOUSINGSWAPREQUEST && !canSUBMITHOUSINGSWAPREQUEST && !canReserveSwap && !canPrepareSwap && !canExecuteSwap && !canCancelSwap)
+            if (!canINSERTHOUSINGSWAPREQUEST && !canUPDATEHOUSINGSWAPREQUEST && !canCANCELHOUSINGSWAPREQUEST && !canSUBMITHOUSINGSWAPREQUEST && !canReserveSwap && !canPrepareSwap && !canExecuteSwap && !canCancelSwap && !canInsertSwapRead && !canUpdateSwapRead && !canApproveSwapRead)
             {
                 TempData["Error"] = "تم رصد دخول غير مصرح به انت لاتملك صلاحية للوصول الى هذه الصفحة";
                 return RedirectToAction("Index", "Home");
@@ -600,11 +604,12 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             };
 
             // Operational read-only preview. Never enable mutation based solely on dataset flags.
-            bool operationalAccess = canReserveSwap || canPrepareSwap || canExecuteSwap || canCancelSwap;
+            bool meterAccess = canInsertSwapRead || canUpdateSwapRead || canApproveSwapRead;
+            bool operationalAccess = canReserveSwap || canPrepareSwap || canExecuteSwap || canCancelSwap || meterAccess;
             bool HasColumns(DataTable? table, params string[] names) =>
                 table != null && names.All(name => table.Columns.Contains(name));
 
-            bool operationalContract = operationalAccess && ds.Tables.Count == 9
+            bool operationalContract = operationalAccess && (ds.Tables.Count == 9 || ds.Tables.Count == 10)
                 && HasColumns(dt4, "ActionID", "housingSwapID", "housingSwapStatusName_A", "PartyCount", "PreparedCount", "ReservedCount")
                 && HasColumns(dt5, "buildingDetailsID", "buildingDetailsNo")
                 && HasColumns(dt6, "ActionID", "housingSwapDetailsID", "waitingClassName_A", "PreparationStatus")
@@ -905,6 +910,212 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             };
             // لا يتم تسجيل النموذجين في Toolbar حتى اكتمال اختبارات SQL والواجهة.
 
+            // تفاصيل عدادات التبديل: DataSet 9، مع نفس نمط SmartTable وSmartForm.
+            bool meterContract = operationalContract && meterAccess && ds.Tables.Count == 10
+                && HasColumns(dt9, "MeterRowID", "ActionID", "housingSwapBuildingReservationID", "meterID",
+                    "buildingDetailsNo", "meterNo", "meterTypeName_A", "meterMaxRead",
+                    "BaselineReadValue", "meterReadValue", "dateOfRead", "approvedAt", "ReadStatus",
+                    "RowVersionToken", "SwapRowVersionToken", "MeterReadRowVersionToken",
+                    "CanInsertRead", "CanUpdateRead", "CanApproveRead");
+            SmartTableDsModel? meterDsModel = null;
+            if (meterContract)
+            {
+                meterDsModel = Preview(dt9!, "HousingSwapMeterDetails", "قراءات عدادات التبديل", 8, "MeterRowID",
+                    new() { ["ActionID"]="رقم الطلب", ["buildingDetailsNo"]="رقم المنزل",
+                        ["meterNo"]="رقم العداد", ["meterTypeName_A"]="نوع العداد", ["meterMaxRead"]="الحد الأعلى",
+                        ["BaselineReadValue"]="آخر قراءة مرجعية", ["meterReadValue"]="قراءة التبديل",
+                        ["dateOfRead"]="تاريخ القراءة", ["approvedAt"]="تاريخ الاعتماد", ["ReadStatus"]="الحالة" });
+
+                // Map by composite row identifier, never by meter alone or row index.
+                var meterRows = dt9!.AsEnumerable().GroupBy(r => r["MeterRowID"].ToString() ?? "")
+                    .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+                foreach (var dict in meterDsModel.Rows)
+                {
+                    dict["CanInsertRead"] = "0";
+                    dict["CanUpdateRead"] = "0";
+                    dict["CanApproveRead"] = "0";
+                    if (!dict.TryGetValue("MeterRowID", out var key) || key == null ||
+                        !meterRows.TryGetValue(key.ToString() ?? "", out var matches) || matches.Count != 1)
+                        continue;
+                    var row = matches[0];
+                    object? GetMeter(string name) => row.IsNull(name) ? null : row[name];
+                    dict["p01"] = GetMeter("ActionID");
+                    dict["p24"] = GetMeter("RowVersionToken");
+                    dict["p31"] = GetMeter("SwapRowVersionToken");
+                    dict["p35"] = GetMeter("housingSwapBuildingReservationID");
+                    dict["p36"] = GetMeter("meterID");
+                    dict["p38"] = GetMeter("MeterReadRowVersionToken");
+                    dict["p19"] = GetMeter("buildingDetailsNo");
+                    dict["p39"] = GetMeter("meterNo");
+                    dict["p40"] = GetMeter("BaselineReadValue");
+                    dict["p41"] = GetMeter("meterReadValue");
+                    dict["p42"] = GetMeter("meterMaxRead");
+                    // Fail closed: only enable candidate forms after deployment QA.
+                }
+            }
+
+            var InsertSwapMeterFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "INSERTHOUSINGSWAPMETERREAD" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "MeterRowID", Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p35", Type = "hidden" },
+                new FieldConfig { Name = "p36", Type = "hidden" },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p39", Label = "رقم العداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p40", Label = "آخر قراءة مرجعية", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p42", Label = "الحد الأعلى للعداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p37", Label = "القراءة الجديدة", Type = "text", ColCss = "6", IsNumericOnly = true, InputPattern = @"^[0-9]+$", MaxLength = 19, Required = true },
+            };
+
+            var InsertSwapMeterAction = new TableAction
+            {
+                Label = "تسجيل قراءة العداد",
+                Icon = "fa-solid fa-plus",
+                Color = "success",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "تسجيل قراءة العداد",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapInsertMeterFields",
+                    Title = "تسجيل قراءة العداد",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "تسجيل قراءة العداد",
+                    CancelText = "إلغاء",
+                    Fields = InsertSwapMeterFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "CanInsertRead", Op = "notin", Value = "1", Message = "الإجراء غير متاح حاليا", Priority = 3 }
+                    }
+                }
+            };
+
+            var UpdateSwapMeterFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "UPDATEHOUSINGSWAPMETERREAD" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "MeterRowID", Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p35", Type = "hidden" },
+                new FieldConfig { Name = "p36", Type = "hidden" },
+                new FieldConfig { Name = "p38", Type = "hidden" },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p39", Label = "رقم العداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p40", Label = "آخر قراءة مرجعية", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p42", Label = "الحد الأعلى للعداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p41", Label = "القراءة المسجلة", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p37", Label = "القراءة الجديدة", Type = "text", ColCss = "6", IsNumericOnly = true, InputPattern = @"^[0-9]+$", MaxLength = 19, Required = true },
+                new FieldConfig { Name = "p23", Label = "سبب التعديل", Type = "textarea", ColCss = "12", Required = true, MaxLength = 1000 },
+            };
+
+            var UpdateSwapMeterAction = new TableAction
+            {
+                Label = "تعديل قراءة العداد",
+                Icon = "fa-solid fa-pen",
+                Color = "info",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "تعديل قراءة العداد",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapUpdateMeterFields",
+                    Title = "تعديل قراءة العداد",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "تعديل قراءة العداد",
+                    CancelText = "إلغاء",
+                    Fields = UpdateSwapMeterFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "CanUpdateRead", Op = "notin", Value = "1", Message = "الإجراء غير متاح حاليا", Priority = 3 }
+                    }
+                }
+            };
+
+            var ApproveSwapMeterFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "APPROVEHOUSINGSWAPMETERREAD" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = "MeterRowID", Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p35", Type = "hidden" },
+                new FieldConfig { Name = "p36", Type = "hidden" },
+                new FieldConfig { Name = "p38", Type = "hidden" },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p39", Label = "رقم العداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p40", Label = "آخر قراءة مرجعية", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p42", Label = "الحد الأعلى للعداد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p41", Label = "القراءة المسجلة", Type = "text", ColCss = "6", Readonly = true },
+            };
+
+            var ApproveSwapMeterAction = new TableAction
+            {
+                Label = "اعتماد قراءة العداد",
+                Icon = "fa-solid fa-check",
+                Color = "success",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "اعتماد قراءة العداد",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapApproveMeterFields",
+                    Title = "اعتماد قراءة العداد",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "اعتماد قراءة العداد",
+                    CancelText = "إلغاء",
+                    Fields = ApproveSwapMeterFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "CanApproveRead", Op = "notin", Value = "1", Message = "الإجراء غير متاح حاليا", Priority = 3 }
+                    }
+                }
+            };
+
+            // لا تسجل أزرار القراءات في Toolbar قبل اعتماد SQL واختبارات التكامل.
+
             var page = new SmartPageViewModel
             {
                 PageTitle = dsModel.PageTitle,
@@ -933,6 +1144,8 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         new() { ["ActionID"]="رقم الطلب", ["DebtGroups"]="مجموعات المديونية",
                             ["SurplusGroups"]="مجموعات الفوائض", ["InvalidGroups"]="مجموعات تحتاج تحقق" });
             }
+            if (meterDsModel != null)
+                page.TableDS7 = meterDsModel;
             if (operationalAccess)
                 page.Alerts.Add(new SmartPageAlert { Tone = "warning",
                     Message = operationalContract
