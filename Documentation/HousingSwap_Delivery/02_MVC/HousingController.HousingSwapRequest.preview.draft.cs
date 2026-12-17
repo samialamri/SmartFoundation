@@ -767,6 +767,144 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 }
             };
 
+            // ربط نسختي السجل من مصدر البيانات، وليس من قيم يرسلها المستخدم.
+            // لا تُعتبر مؤشرات العرض بديلاً عن تحقق الإجراءات المخزنة.
+            if (operationalContract && HasColumns(dt4, "SwapRowVersionToken", "CanRequestCancel", "CanPrepare", "IsClosed", "housingSwapStatusID_FK"))
+            {
+                var swapStateByRequest = dt4!.AsEnumerable()
+                    .Where(r => !r.IsNull("ActionID"))
+                    .GroupBy(r => r["ActionID"].ToString() ?? "")
+                    .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.Ordinal);
+                foreach (var dict in rowsList)
+                {
+                    dict["p31"] = null;
+                    dict["SwapCanCancel"] = "0";
+                    dict["SwapCanPrepare"] = "0";
+                    dict["SwapStatusID"] = null;
+                    if (!dict.TryGetValue("ActionID", out var requestId) || requestId == null ||
+                        !swapStateByRequest.TryGetValue(requestId.ToString() ?? "", out var states) || states.Count != 1)
+                        continue;
+                    var state = states[0];
+                    if (!dict.TryGetValue("housingSwapRequestStatusID_FK", out var requestStatus) ||
+                        requestStatus?.ToString() != "5" ||
+                        !dict.TryGetValue("IsClosed", out var requestClosed) || requestClosed is not bool closed || closed ||
+                        state["IsClosed"] is not bool swapClosed || swapClosed)
+                        continue;
+                    var token = state["SwapRowVersionToken"]?.ToString();
+                    if (string.IsNullOrEmpty(token) || !System.Text.RegularExpressions.Regex.IsMatch(token, @"\A0x[0-9a-fA-F]{16}\z"))
+                        continue;
+                    if (!dict.TryGetValue("p24", out var requestToken) || requestToken == null ||
+                        !System.Text.RegularExpressions.Regex.IsMatch(requestToken.ToString() ?? "", @"\A0x[0-9a-fA-F]{16}\z"))
+                        continue;
+                    dict["p31"] = token;
+                    dict["SwapStatusID"] = state["housingSwapStatusID_FK"].ToString();
+                    dict["SwapCanCancel"] = canCancelSwap && state["CanRequestCancel"] is bool cancel && cancel ? "1" : "0";
+                    dict["SwapCanPrepare"] = canPrepareSwap && state["CanPrepare"] is bool prepare && prepare ? "1" : "0";
+                }
+            }
+
+            var CancelSwapFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "CANCELHOUSINGSWAP" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p23", Label = "سبب إلغاء عملية التبديل", Type = "textarea", ColCss = "12", Required = true, MaxLength = 1000 },
+            };
+
+            var PrepareSwapFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "PREPAREHOUSINGSWAP" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
+                // تاريخ القطع مسودة عقد بيانات فقط؛ لا يفعل قبل اعتماد مصدر التاريخ.
+                new FieldConfig { Name = "p32", Label = "تاريخ القطع المالي", Type = "date", Calendar = "gregorian", ColCss = "6", Required = true, MaxDateStr = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) },
+            };
+
+            var CancelSwapAction = new TableAction
+            {
+                Label = "إلغاء عملية التبديل",
+                Icon = "fa-solid fa-ban",
+                Color = "danger",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "إلغاء عملية التبديل",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapCancelOperationFields",
+                    Title = "إلغاء عملية التبديل",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "إلغاء التبديل",
+                    CancelText = "رجوع",
+                    Fields = CancelSwapFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "5", Message = "الطلب ليس قيد التبديل", Priority = 3 },
+                        new TableActionRule { Field = "SwapStatusID", Op = "notin", Value = "1,2", Message = "حالة التبديل لا تسمح بالإلغاء", Priority = 3 },
+                        new TableActionRule { Field = "SwapCanCancel", Op = "notin", Value = "1", Message = "لا يمكن إلغاء العملية", Priority = 3 }
+                    }
+                }
+            };
+
+            var PrepareSwapAction = new TableAction
+            {
+                Label = "التحضير المالي",
+                Icon = "fa-solid fa-calculator",
+                Color = "info",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "التحضير المالي للتبديل",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapPrepareFinancialFields",
+                    Title = "التحضير المالي للتبديل",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "تحضير مالي",
+                    CancelText = "إلغاء",
+                    Fields = PrepareSwapFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "5", Message = "الطلب ليس قيد التبديل", Priority = 3 },
+                        new TableActionRule { Field = "SwapStatusID", Op = "notin", Value = "1", Message = "يجب حجز المنازل أولا", Priority = 3 },
+                        new TableActionRule { Field = "SwapCanPrepare", Op = "notin", Value = "1", Message = "التحضير المالي غير متاح حاليا", Priority = 3 }
+                    }
+                }
+            };
+            // لا يتم تسجيل النموذجين في Toolbar حتى اكتمال اختبارات SQL والواجهة.
+
             var page = new SmartPageViewModel
             {
                 PageTitle = dsModel.PageTitle,
