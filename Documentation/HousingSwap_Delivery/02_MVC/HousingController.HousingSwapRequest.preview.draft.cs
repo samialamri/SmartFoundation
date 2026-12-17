@@ -927,7 +927,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         ["PreparationStatus"]="حالة التحضير", ["FinancialCutoffDate"]="تاريخ القطع المالي" });
                 page.TableDS5 = Preview(dt7!, "HousingSwapMeters", "متابعة العدادات", 6, "housingSwapBuildingReservationID",
                     new() { ["ActionID"]="رقم الطلب", ["buildingDetailsID_FK"]="معرف المنزل",
-                        ["RequiredMeterCount"]="العدادات المرفقة (أولي)", ["ApprovedMeterCount"]="القراءات المعتمدة" });
+                        ["RequiredMeterCount"]="عدادات الاستهلاك المؤهلة (أولي)", ["ApprovedMeterCount"]="القراءات المعتمدة" });
                 if (canPrepareSwap || canExecuteSwap || canCancelSwap)
                     page.TableDS6 = Preview(dt8!, "HousingSwapBalances", "مؤشرات الرصيد الأولية", 7, "housingSwapDetailsID",
                         new() { ["ActionID"]="رقم الطلب", ["DebtGroups"]="مجموعات المديونية",
