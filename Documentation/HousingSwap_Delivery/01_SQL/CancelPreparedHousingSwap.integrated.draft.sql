@@ -101,6 +101,12 @@ BEGIN
  WHERE b.BillsID IS NULL OR c.RoleID IS NULL OR c.RoleID NOT IN(1,2,3,4))
  THROW 50001,N'توجد روابط فواتير مفقودة أو غير معتمدة في تحضير التبديل.',1;
  -- Role 1: pre-existing invoice, NEVER cancel it.
+ IF EXISTS(SELECT 1 FROM @CancelBill c JOIN Housing.HousingSwapBillLink l ON l.housingSwapBillLinkID=c.LinkID
+ JOIN @CancelParty p ON p.PrepID=l.housingSwapFinancialPreparationID_FK
+ JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=c.BillID
+ WHERE c.RoleID=1 AND (ISNULL(b.BillActive,0)<>1 OR ISNULL(b.idaraID_FK,-1)<>@IdaraID
+ OR ISNULL(b.buildingDetailsID,-1)<>p.HomeID OR ISNULL(b.residentInfoID_FK,-1)<>p.ResidentID))
+ THROW 50001,N'تغير إسناد فاتورة أصلية مرتبطة بالتبديل؛ يلزم المراجعة.',1;
  -- Role 2: newly created claim, cancel without reversing actual settlement.
  -- Roles 3/4: replacement and corrective children require complete lineage.
  IF EXISTS(SELECT 1 FROM @CancelBill c JOIN Housing.Bills b WITH(UPDLOCK,HOLDLOCK) ON b.BillsID=c.BillID JOIN Housing.HousingSwapBillLink l ON l.housingSwapBillLinkID=c.LinkID JOIN @CancelParty p ON p.PrepID=l.housingSwapFinancialPreparationID_FK
