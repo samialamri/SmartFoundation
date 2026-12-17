@@ -118,13 +118,23 @@ DECLARE @GateBalance TABLE(
  ResidentID BIGINT NOT NULL,HomeID BIGINT NULL,ChargeID INT NULL,
  Claims DECIMAL(38,2) NOT NULL,Paid DECIMAL(38,2) NOT NULL,Remaining DECIMAL(38,2) NOT NULL
 );
+-- Reuse the two native eligibility views, grouping NULL home as a real
+-- general-balance group. Native combined view uses equality on NULL home.
+-- Sum signed amounts rather than subtracting two DECIMAL(38,2) sums.
 INSERT @GateBalance
-SELECT v.residentInfoID,v.buildingDetailsID,v.BillChargeTypeID,
- CONVERT(DECIMAL(38,2),v.SumBillsTotalPrice),CONVERT(DECIMAL(38,2),v.SumTotalPaidBills),
- CONVERT(DECIMAL(38,2),v.Remaining)
-FROM Housing.V_SumBillsTotalPriceAndTotalPaidForResident v
-JOIN @GateParties p ON p.ResidentID=v.residentInfoID
-WHERE v.idaraID=@IdaraID AND (v.buildingDetailsID=p.HomeID OR v.buildingDetailsID IS NULL);
+SELECT v.ResidentID,v.HomeID,v.ChargeID,SUM(v.Claims),SUM(v.Paid),SUM(v.Net)
+FROM (
+ SELECT c.residentInfoID AS ResidentID,c.buildingDetailsID AS HomeID,c.BillChargeTypeID AS ChargeID,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Claims,CONVERT(DECIMAL(38,2),0) AS Paid,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Net
+ FROM Housing.V_SumBillsTotalPriceForResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+ UNION ALL
+ SELECT c.residentInfoID,c.buildingDetailsID,c.BillChargeTypeID,CONVERT(DECIMAL(38,2),0),
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0)),-CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0))
+ FROM Housing.V_SumBillsTotalPaidByResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+) v GROUP BY v.ResidentID,v.HomeID,v.ChargeID;
 IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
  OR EXISTS(SELECT 1 FROM @GateBalance GROUP BY ResidentID,HomeID,ChargeID HAVING COUNT(*)>1)
  THROW 50002,N'نتائج مجموعات الأرصدة غير متسقة.',1;
@@ -267,16 +277,38 @@ IF EXISTS(SELECT 1 FROM @OutParty p JOIN Housing.HousingSwapBillLink l ON l.hous
  OR (b.entryDate>=f.preparedAt AND NOT EXISTS(SELECT 1 FROM Housing.HousingSwapBillLink l
  WHERE l.housingSwapFinancialPreparationID_FK=p.PrepID AND l.BillsID_FK=b.BillsID AND l.IsActive=1 AND l.IdaraID=@IdaraID)))
  THROW 50001,N'توجد مطالبة مالية جديدة أو تجاوز لتاريخ القطع؛ يلزم مراجعة التحضير.',1;
+ IF EXISTS(
+ SELECT 1 FROM @OutParty x JOIN Housing.HousingSwapFinancialPreparation f WITH(UPDLOCK,HOLDLOCK)
+ ON f.housingSwapFinancialPreparationID=x.PrepID
+ WHERE (f.ClaimSnapshotHash IS NULL OR ISNULL(f.ClaimSnapshotVersion,0)<>1
+ OR f.ClaimSnapshotHash<>HASHBYTES('SHA2_256',CONVERT(NVARCHAR(MAX),COALESCE((
+ SELECT b.BillsID,b.BillsUID,b.BillChargeTypeID_FK,b.BillTypeID_FK,b.PerviosPeriodID,b.CurrentPeriodID,b.PeriodMonth,b.PeriodYear,b.CurrentPeriodTax,b.meterID,b.buildingUtilityTypeID,b.buildingDetailsID,b.meterTypeID,b.meterServiceTypeID,b.meterReadID,b.residentInfoID_FK,b.generalNo_FK,b.CurrentRead,b.LastRead,b.ReadDiff,b.meterSlideMinValue1,b.meterSlideMaxValue1,b.SlidePriceFactor1,b.PriceForSlide1,b.meterSlideMinValue2,b.meterSlideMaxValue2,b.SlidePriceFactor2,b.PriceForSlide2,b.meterSlideMinValue3,b.meterSlideMaxValue3,b.SlidePriceFactor3,b.PriceForSlide3,b.meterSlideMinValue4,b.meterSlideMaxValue4,b.SlidePriceFactor4,b.PriceForSlide4,b.meterSlideMinValue5,b.meterSlideMaxValue5,b.SlidePriceFactor5,b.PriceForSlide5,b.meterSlideMinValue6,b.meterSlideMaxValue6,b.SlidePriceFactor6,b.PriceForSlide6,b.meterSlideMinValue7,b.meterSlideMaxValue7,b.SlidePriceFactor7,b.PriceForSlide7,b.meterSlideMinValue8,b.meterSlideMaxValue8,b.SlidePriceFactor8,b.PriceForSlide8,b.meterSlideMinValue9,b.meterSlideMaxValue9,b.SlidePriceFactor9,b.PriceForSlide9,b.meterSlideMinValue10,b.meterSlideMaxValue10,b.SlidePriceFactor10,b.PriceForSlide10,b.PRICE,b.PRICETAX,b.meterServicePrice,b.meterServicePriceTAX,b.TotalPrice,b.buildingRentTypeID_FK,b.BillsFromDate,b.BillsToDate,b.PenaltyReason,b.ExitRequestActionID_FK,b.BillActive,b.CanceledBy,b.idaraID_FK,b.entryDate,b.ParentBillsID_FK,b.SplitType,b.SplitDate,b.SplitBy,b.CanceledDate,b.RentCalculationReason
+ FROM Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
+ WHERE b.residentInfoID_FK=x.ResidentID AND b.idaraID_FK=@IdaraID AND b.BillActive=1
+ AND (b.buildingDetailsID=x.HomeID OR b.buildingDetailsID IS NULL)
+ ORDER BY b.BillsID FOR JSON PATH, INCLUDE_NULL_VALUES
+),N'[]')))))
+ THROW 50001,N'تغيرت المطالبات منذ التحضير أو لم تحفظ بصمتها؛ يلزم مراجعة التحضير المالي.',1;
  -- Recompute clearance after claim/read freshness checks, immediately before writes.
  -- The shared writer protocol must also cover payment and settlement writers.
  DELETE FROM @GateBalance;
+-- Reuse the two native eligibility views, grouping NULL home as a real
+-- general-balance group. Native combined view uses equality on NULL home.
+-- Sum signed amounts rather than subtracting two DECIMAL(38,2) sums.
 INSERT @GateBalance
-SELECT v.residentInfoID,v.buildingDetailsID,v.BillChargeTypeID,
- CONVERT(DECIMAL(38,2),v.SumBillsTotalPrice),CONVERT(DECIMAL(38,2),v.SumTotalPaidBills),
- CONVERT(DECIMAL(38,2),v.Remaining)
-FROM Housing.V_SumBillsTotalPriceAndTotalPaidForResident v
-JOIN @GateParties p ON p.ResidentID=v.residentInfoID
-WHERE v.idaraID=@IdaraID AND (v.buildingDetailsID=p.HomeID OR v.buildingDetailsID IS NULL);
+SELECT v.ResidentID,v.HomeID,v.ChargeID,SUM(v.Claims),SUM(v.Paid),SUM(v.Net)
+FROM (
+ SELECT c.residentInfoID AS ResidentID,c.buildingDetailsID AS HomeID,c.BillChargeTypeID AS ChargeID,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Claims,CONVERT(DECIMAL(38,2),0) AS Paid,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Net
+ FROM Housing.V_SumBillsTotalPriceForResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+ UNION ALL
+ SELECT c.residentInfoID,c.buildingDetailsID,c.BillChargeTypeID,CONVERT(DECIMAL(38,2),0),
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0)),-CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0))
+ FROM Housing.V_SumBillsTotalPaidByResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+) v GROUP BY v.ResidentID,v.HomeID,v.ChargeID;
 IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
  OR EXISTS(SELECT 1 FROM @GateBalance GROUP BY ResidentID,HomeID,ChargeID HAVING COUNT(*)>1)
  THROW 50002,N'نتائج مجموعات الأرصدة غير متسقة.',1;
@@ -295,10 +327,9 @@ IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
  OR NOT EXISTS(SELECT 1 FROM @GateBalance g WHERE g.ResidentID=p.ResidentID
  AND g.HomeID=p.HomeID AND g.ChargeID=b.BillChargeTypeID_FK))
  THROW 50001,N'توجد مطالبة محضرة غير ممثلة في مجموعات الرصيد.',1;
- -- Pending: exact persisted claim snapshot (amount/type/date edits, cancellation
- -- of pre-existing claims), tariff metadata drift, historical coverage,
- -- physical custody and dates; do not treat zero balance as sufficient.
- THROW 51000,N'لم يكتمل إثبات ثبات المطالبات والتصفية المالية النهائية.',1;
+ -- Claim identity and financial attributes are now revalidated above.
+ -- Remaining: tariff metadata drift, historical coverage, payment writer concurrency,
+ -- physical custody and dates. The next activation gate remains in force.
 
 THROW 51000,N'لم يكتمل عقد التنفيذ المالي والإخلاء الفعلي.',1;
 DECLARE @OutTodo TABLE(ID BIGINT PRIMARY KEY);
