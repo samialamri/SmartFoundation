@@ -302,7 +302,8 @@ SELECT N'[Housing].[Bills]',N'HOUSINGSWAP_PREPARATION',BillsID,@Actor,N'إنشا
  BEGIN
  SELECT @PrepID=MIN(ID) FROM @Pending;
  EXEC Housing.GenerateHousingSwapHistoricalServiceBills @PrepID=@PrepID,@IdaraID=@IdaraID,@EntryData=@EntryData,@HostName=@HostName,@ExitDate=@ExitDate;
- -- Existing service worker remains blocked pending scope audit; do not run both write paths.
+ -- Reviewed worker scope: current-month fixed/estimated only; does not issue reading-meter bills.
+ -- Historical worker covers completed months and rejects unresolved reading gaps/retro-splits.
  EXEC Housing.GenerateHousingSwapServiceBills @PrepID=@PrepID,@IdaraID=@IdaraID,@EntryData=@EntryData,@HostName=@HostName,@ExitDate=@ExitDate;
  DECLARE @ExResident BIGINT,@ExHome BIGINT,@ExStart DATE;
 SELECT @ExResident=d.residentInfoID_FK,@ExHome=d.fromBuildingDetailsID_FK,@ExStart=p.OccupancyStartDate
@@ -364,7 +365,9 @@ SELECT N'[Housing].[ResidentRentExemption]',N'HOUSINGSWAP_PREPARATION',residentR
 FROM Housing.HousingSwapExemptionClosure WHERE housingSwapFinancialPreparationID_FK=@PrepID AND IsActive=1;
  DELETE @Pending WHERE ID=@PrepID;
  END;
- -- Candidate meter write implementation: remains unreachable until worker scope reconciliation.
+ -- Candidate meter write implementation: scope separated from current fixed/estimated worker.
+ -- Remains disabled pending revalidation after other workers, period coverage, tariff/fee policy,
+ -- cancellation and writer concurrency; do not remove the global hard stop.
  IF 1=0
  BEGIN
 
