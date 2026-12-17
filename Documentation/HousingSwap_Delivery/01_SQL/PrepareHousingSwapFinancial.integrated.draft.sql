@@ -25,7 +25,7 @@ BEGIN
  THROW 50001,N'بيانات التحضير غير صحيحة.',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users u JOIN dbo.UsersDetails ud ON ud.usersID_FK=u.usersID WHERE u.usersID=@User AND u.usersActive=1 AND ud.userActive=1 AND ud.IdaraID=@Idara)
  THROW 50001,N'المستخدم لا يتبع للإدارة الحالية.',1;
- IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v JOIN dbo.ft_UserPagePermissions(@User,N'HousingSwapApproval') p ON p.permissionTypeName_E=v.permissionTypeName_E WHERE v.userID=@User AND v.menuName_E=N'HousingSwapApproval' AND v.permissionTypeName_E=N'PREPAREHOUSINGSWAP' AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@Idara) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE) AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
+ IF NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v JOIN dbo.ft_UserPagePermissions(@User,N'HousingSwapRequest') p ON p.permissionTypeName_E=v.permissionTypeName_E WHERE v.userID=@User AND v.menuName_E=N'HousingSwapRequest' AND v.permissionTypeName_E=N'PREPAREHOUSINGSWAP' AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@Idara) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE) AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
  THROW 50001,N'عفوا لاتملك صلاحية لهذه العملية.',1;
  EXEC @LockResult=sys.sp_getapplock @Resource=N'Housing.HousingSwapRequest:Participants',@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
  IF @LockResult<0 THROW 50001,N'تعذر قفل طلب التبديل.',1;
