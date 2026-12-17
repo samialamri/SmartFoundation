@@ -2512,7 +2512,7 @@ IF @RequireCleared=1 AND @GateIsCleared=0
  SELECT 1 AS IsSuccessful,CASE WHEN @GateIsCleared=1 THEN N''اكتمل التحضير المالي؛ يلزم التحقق النهائي عند التنفيذ.'' ELSE N''اكتمل التحضير المالي؛ بانتظار تصفية الأرصدة.'' END AS Message_;
 END;';
  PRINT N'DEFINITION_ACCEPTED: Housing.PrepareHousingSwapFinancial';
- -- 01_SQL/ExecuteHousingSwap.integrated.draft.sql | blob f9a8d1243c1238abd3f3311469e0a33a3b16d634
+ -- 01_SQL/ExecuteHousingSwap.integrated.draft.sql | blob a483f463d70101aec1b66b37d36820c29280fdc6
  SET @CurrentObject=N'Housing.ExecuteHousingSwap';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE Housing.ExecuteHousingSwap
  @ActionID BIGINT,
@@ -2539,19 +2539,12 @@ BEGIN
  AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
  AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
  THROW 50001,N''عفوا لاتملك صلاحية لهذه العملية.'',1;
- -- Reuse the native permissions for the two real workflow actions created below.
- -- Conservative candidate: no new grants, no bypass, no change to other pages.
- IF EXISTS(
- SELECT 1 FROM (VALUES
- (N''FinancialAuditForExtendAndEvictions'',N''FINANCIALAUDITFOREXTENDANDEVICTIONS''),
- (N''HousingExit'',N''APPROVEHOUSINGEXIT'')) required(PageName,ActionName)
- WHERE NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v
- JOIN dbo.ft_UserPagePermissions(@ActorID,required.PageName) p ON p.permissionTypeName_E=v.permissionTypeName_E
- WHERE v.userID=@ActorID AND v.menuName_E=required.PageName AND v.permissionTypeName_E=required.ActionName
- AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID)
- AND CONVERT(DATE,v.permissionStartDate)<=CONVERT(DATE,GETDATE())
- AND (v.permissionEndDate IS NULL OR CONVERT(DATE,v.permissionEndDate)>CONVERT(DATE,GETDATE()))))
- THROW 50001,N''يتطلب تنفيذ التبديل صلاحية التدقيق المالي واعتماد الإخلاء الأصلية.'',1;
+ -- User-approved 2026-12-17: HousingSwapRequest has independent permissions.
+ -- EXECUTEHOUSINGSWAP is sufficient for authorization of the atomic swap.
+ -- Financial audit/settlement is performed by authorized specialists through
+ -- existing financial pages, not here. All balance, claim and lock guards remain.
+ -- The atomic action 58 represents the system''s clearance verification at
+ -- execution; do not present the executing actor as the external auditor.
  -- Candidate billing gate; existing writer integration remains mandatory.
  DECLARE @SwapBillingGateResource NVARCHAR(255)=CONCAT(N''Housing.BillingWriter:'',CONVERT(BIGINT,@IdaraID));
  EXEC @LockResult=sys.sp_getapplock @Resource=@SwapBillingGateResource,@LockMode=N''Exclusive'',@LockOwner=N''Transaction'',@LockTimeout=10000,@DbPrincipal=N''public'';
