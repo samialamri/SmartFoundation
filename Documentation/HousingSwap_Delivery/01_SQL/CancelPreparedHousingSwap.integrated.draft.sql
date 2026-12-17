@@ -76,6 +76,18 @@ BEGIN
  AND p.IdaraID=@IdaraID AND p.IsClosed=0 AND p.PreparationStatus IN(1,2) AND p.ExitRequestActionID_FK IS NULL
  AND EXISTS(SELECT 1 FROM Housing.V_Occupant w WHERE w.ActionID=d.rootActionID_FK AND w.LastActionID=d.oldOccupancyActionID_FK AND w.LastActionTypeID=2 AND w.residentInfoID=d.residentInfoID_FK AND w.buildingDetailsID=d.fromBuildingDetailsID_FK AND w.IdaraId=@IdaraID AND w.ExitDate IS NULL);
  IF (SELECT COUNT(*) FROM @CancelParty)<>@ExecCount THROW 50001,N'تغير الإشغال أو بدأ التنفيذ الفعلي؛ تعذر الإلغاء.',1;
+ IF EXISTS(
+ SELECT 1 FROM @CancelParty x JOIN Housing.HousingSwapFinancialPreparation f WITH(UPDLOCK,HOLDLOCK)
+ ON f.housingSwapFinancialPreparationID=x.PrepID
+ WHERE f.PreparationStatus=2 AND (f.ClaimSnapshotHash IS NULL OR ISNULL(f.ClaimSnapshotVersion,0)<>1
+ OR f.ClaimSnapshotHash<>HASHBYTES('SHA2_256',CONVERT(NVARCHAR(MAX),COALESCE((
+ SELECT b.BillsID,b.BillsUID,b.BillChargeTypeID_FK,b.BillTypeID_FK,b.PerviosPeriodID,b.CurrentPeriodID,b.PeriodMonth,b.PeriodYear,b.CurrentPeriodTax,b.meterID,b.buildingUtilityTypeID,b.buildingDetailsID,b.meterTypeID,b.meterServiceTypeID,b.meterReadID,b.residentInfoID_FK,b.generalNo_FK,b.CurrentRead,b.LastRead,b.ReadDiff,b.meterSlideMinValue1,b.meterSlideMaxValue1,b.SlidePriceFactor1,b.PriceForSlide1,b.meterSlideMinValue2,b.meterSlideMaxValue2,b.SlidePriceFactor2,b.PriceForSlide2,b.meterSlideMinValue3,b.meterSlideMaxValue3,b.SlidePriceFactor3,b.PriceForSlide3,b.meterSlideMinValue4,b.meterSlideMaxValue4,b.SlidePriceFactor4,b.PriceForSlide4,b.meterSlideMinValue5,b.meterSlideMaxValue5,b.SlidePriceFactor5,b.PriceForSlide5,b.meterSlideMinValue6,b.meterSlideMaxValue6,b.SlidePriceFactor6,b.PriceForSlide6,b.meterSlideMinValue7,b.meterSlideMaxValue7,b.SlidePriceFactor7,b.PriceForSlide7,b.meterSlideMinValue8,b.meterSlideMaxValue8,b.SlidePriceFactor8,b.PriceForSlide8,b.meterSlideMinValue9,b.meterSlideMaxValue9,b.SlidePriceFactor9,b.PriceForSlide9,b.meterSlideMinValue10,b.meterSlideMaxValue10,b.SlidePriceFactor10,b.PriceForSlide10,b.PRICE,b.PRICETAX,b.meterServicePrice,b.meterServicePriceTAX,b.TotalPrice,b.buildingRentTypeID_FK,b.BillsFromDate,b.BillsToDate,b.PenaltyReason,b.ExitRequestActionID_FK,b.BillActive,b.CanceledBy,b.idaraID_FK,b.entryDate,b.ParentBillsID_FK,b.SplitType,b.SplitDate,b.SplitBy,b.CanceledDate,b.RentCalculationReason
+ FROM Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
+ WHERE b.residentInfoID_FK=x.ResidentID AND b.idaraID_FK=@IdaraID AND b.BillActive=1
+ AND (b.buildingDetailsID=x.HomeID OR b.buildingDetailsID IS NULL)
+ ORDER BY b.BillsID FOR JSON PATH, INCLUDE_NULL_VALUES
+),N'[]')))))
+ THROW 50001,N'تغيرت المطالبات منذ التحضير أو لم تحفظ بصمتها؛ يلزم مراجعة التحضير المالي.',1;
  DECLARE @CancelBill TABLE(LinkID BIGINT PRIMARY KEY,BillID BIGINT UNIQUE,RoleID TINYINT,OriginalID BIGINT NULL,OriginalActive BIT NULL,OriginalBy NVARCHAR(1000),OriginalDate DATETIME NULL);
  INSERT @CancelBill
  SELECT l.housingSwapBillLinkID,l.BillsID_FK,l.LinkRole,l.OriginalBillsID_FK,l.OriginalBillActive,l.OriginalCanceledBy,l.OriginalCanceledDate
