@@ -32,6 +32,19 @@ BEGIN
  AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
  AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
  THROW 50001,N'عفوا لاتملك صلاحية لهذه العملية.',1;
+ -- Reuse the native permissions for the two real workflow actions created below.
+ -- Conservative candidate: no new grants, no bypass, no change to other pages.
+ IF EXISTS(
+ SELECT 1 FROM (VALUES
+ (N'FinancialAuditForExtendAndEvictions',N'FINANCIALAUDITFOREXTENDANDEVICTIONS'),
+ (N'HousingExit',N'APPROVEHOUSINGEXIT')) required(PageName,ActionName)
+ WHERE NOT EXISTS(SELECT 1 FROM dbo.V_GetListUserPermission v
+ JOIN dbo.ft_UserPagePermissions(@ActorID,required.PageName) p ON p.permissionTypeName_E=v.permissionTypeName_E
+ WHERE v.userID=@ActorID AND v.menuName_E=required.PageName AND v.permissionTypeName_E=required.ActionName
+ AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID)
+ AND CONVERT(DATE,v.permissionStartDate)<=CONVERT(DATE,GETDATE())
+ AND (v.permissionEndDate IS NULL OR CONVERT(DATE,v.permissionEndDate)>CONVERT(DATE,GETDATE()))))
+ THROW 50001,N'يتطلب تنفيذ التبديل صلاحية التدقيق المالي واعتماد الإخلاء الأصلية.',1;
  -- Candidate billing gate; existing writer integration remains mandatory.
  DECLARE @SwapBillingGateResource NVARCHAR(255)=CONCAT(N'Housing.BillingWriter:',CONVERT(BIGINT,@IdaraID));
  EXEC @LockResult=sys.sp_getapplock @Resource=@SwapBillingGateResource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000,@DbPrincipal=N'public';
@@ -95,6 +108,10 @@ BEGIN
  DECLARE @NewOccupancyInput TABLE(DetailID BIGINT PRIMARY KEY,OccupancyDate DATE NOT NULL,AssignPeriodID BIGINT NULL,LetterNo NVARCHAR(200),LetterDate DATE,Custody NVARCHAR(4000));
  INSERT @ExitInput SELECT DetailID,PhysicalExitDate FROM OPENJSON(@PartyInputJson) WITH(DetailID BIGINT,PhysicalExitDate DATE);
  INSERT @NewOccupancyInput SELECT DetailID,OccupancyDate,AssignPeriodID,LetterNo,LetterDate,Custody FROM OPENJSON(@PartyInputJson) WITH(DetailID BIGINT,OccupancyDate DATE,AssignPeriodID BIGINT,LetterNo NVARCHAR(200),LetterDate DATE,Custody NVARCHAR(4000));
+ -- Native physical handover and occupancy dates are server dates, not backdated client values.
+ IF EXISTS(SELECT 1 FROM @ExitInput WHERE PhysicalExitDate<>CONVERT(DATE,GETDATE()))
+ OR EXISTS(SELECT 1 FROM @NewOccupancyInput WHERE OccupancyDate<>CONVERT(DATE,GETDATE()))
+ THROW 50001,N'تاريخ الإخلاء والتسكين الفعلي يجب أن يطابق تاريخ الخادم.',1;
  IF (SELECT COUNT(*) FROM @ExitInput)<>@ExecCount OR EXISTS(SELECT 1 FROM @ExitInput i WHERE NOT EXISTS(SELECT 1 FROM Housing.HousingSwapDetails d WHERE d.housingSwapDetailsID=i.DetailID AND d.housingSwapID_FK=@SwapID AND d.IdaraID=@IdaraID AND d.IsReleased=0))
  THROW 50001,N'بيانات التنفيذ لا تطابق الأطراف.',1;
  -- Deliberate stop before any operational mutation until the unresolved
@@ -106,6 +123,29 @@ INSERT @GateParties
 SELECT residentInfoID_FK,fromBuildingDetailsID_FK
 FROM Housing.HousingSwapDetails WITH(UPDLOCK,HOLDLOCK)
 WHERE housingSwapID_FK=@SwapID AND IdaraID=@IdaraID AND IsReleased=0;
+-- Coordinate with existing financial settlement/refund writers by reusing
+-- their exact lock keys, restricted to this swap's participants and charge types.
+-- Includes inactive charge types with historical claims. Does not require
+-- modifications to native procedures or hold locks while users settle.
+DECLARE @HSSettlementLocks TABLE(ResidentID BIGINT,ChargeID INT,Kind TINYINT,HomeID BIGINT,
+ PRIMARY KEY(ResidentID,ChargeID,Kind));
+INSERT @HSSettlementLocks
+SELECT p.ResidentID,c.BillChargeTypeID,k.Kind,p.HomeID
+FROM @GateParties p CROSS JOIN Housing.BillChargeType c
+CROSS JOIN (VALUES(1),(2),(3)) k(Kind);
+DECLARE @HSSetResident BIGINT,@HSSetCharge INT,@HSSetKind TINYINT,@HSSetHome BIGINT;
+WHILE EXISTS(SELECT 1 FROM @HSSettlementLocks)
+BEGIN
+ SELECT TOP(1) @HSSetResident=ResidentID,@HSSetCharge=ChargeID,@HSSetKind=Kind,@HSSetHome=HomeID
+ FROM @HSSettlementLocks ORDER BY ResidentID,ChargeID,Kind;
+ SET @LockName=CASE @HSSetKind
+ WHEN 1 THEN CONCAT(N'HUPR|',@IdaraID,N'|',@HSSetResident,N'|',@HSSetCharge)
+ WHEN 2 THEN CONCAT(N'HFA|',@IdaraID,N'|',@HSSetResident,N'|',@HSSetCharge,N'|GENERAL')
+ ELSE CONCAT(N'HFA|',@IdaraID,N'|',@HSSetResident,N'|',@HSSetCharge,N'|',@HSSetHome) END;
+ EXEC @LockResult=sys.sp_getapplock @Resource=@LockName,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000,@DbPrincipal=N'public';
+ IF @LockResult<0 THROW 50001,N'تجري تسوية مالية لأحد أطراف التبديل؛ يرجى إعادة المحاولة.',1;
+ DELETE @HSSettlementLocks WHERE ResidentID=@HSSetResident AND ChargeID=@HSSetCharge AND Kind=@HSSetKind;
+END;
 DECLARE @GateType INT;
 SELECT @GateType=housingSwapTypeID_FK FROM Housing.HousingSwap WITH(UPDLOCK,HOLDLOCK)
 WHERE housingSwapID=@SwapID AND IdaraID=@IdaraID AND IsClosed=0;
@@ -312,6 +352,10 @@ FROM (
 IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
  OR EXISTS(SELECT 1 FROM @GateBalance GROUP BY ResidentID,HomeID,ChargeID HAVING COUNT(*)>1)
  THROW 50002,N'نتائج مجموعات الأرصدة غير متسقة.',1;
+ -- Match the native exit audit: missing home ledger evidence is not zero.
+ IF EXISTS(SELECT 1 FROM @GateParties p WHERE NOT EXISTS(
+ SELECT 1 FROM @GateBalance g WHERE g.ResidentID=p.ResidentID AND g.HomeID=p.HomeID))
+ THROW 50001,N'تعذر إثبات الرصيد المالي للمنزل السابق لأحد الأطراف.',1;
  SET @GateDebtCount=(SELECT COUNT(*) FROM @GateBalance WHERE Remaining>0);
  SET @GateSurplusCount=(SELECT COUNT(*) FROM @GateBalance WHERE Remaining<0);
  SET @GateIsCleared=CASE WHEN @GateDebtCount=0 AND @GateSurplusCount=0 THEN 1 ELSE 0 END;
