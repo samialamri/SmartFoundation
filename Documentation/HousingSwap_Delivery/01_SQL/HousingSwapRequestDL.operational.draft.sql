@@ -1,5 +1,5 @@
 -- DRAFT ONLY. Original source blob dae29322fde799ead6bad3c07e51fb25453fce14
--- Original sets 1-3 retained. New sets 4-8 require MVC binding and performance QA.
+-- Original sets 1-3 retained. New sets 4-9 require MVC binding and performance QA.
 THROW 51000,N'مسودة مصدر بيانات التبديل؛ لا تنفذ منفردة.',1;
 /*
 ALTER PROCEDURE [Housing].[HousingSwapRequestDL]
@@ -30,7 +30,7 @@ BEGIN
             INNER JOIN dbo.ft_UserPagePermissions(@entrydata, N'HousingSwapRequest') p
                 ON p.permissionTypeName_E = v.permissionTypeName_E
             WHERE v.userID = @entrydata AND v.menuName_E = N'HousingSwapRequest'
-              AND v.permissionTypeName_E IN (N'INSERTHOUSINGSWAPREQUEST', N'UPDATEHOUSINGSWAPREQUEST', N'CANCELHOUSINGSWAPREQUEST', N'SUBMITHOUSINGSWAPREQUEST',N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP')
+              AND v.permissionTypeName_E IN (N'INSERTHOUSINGSWAPREQUEST', N'UPDATEHOUSINGSWAPREQUEST', N'CANCELHOUSINGSWAPREQUEST', N'SUBMITHOUSINGSWAPREQUEST',N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP',N'INSERTHOUSINGSWAPMETERREAD',N'UPDATEHOUSINGSWAPMETERREAD',N'APPROVEHOUSINGSWAPMETERREAD')
               AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK = @idaraID)
               AND CAST(v.permissionStartDate AS DATE) <= CAST(GETDATE() AS DATE)
               AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE) > CAST(GETDATE() AS DATE))
@@ -46,7 +46,7 @@ BEGIN
       AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@idaraID)
       AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
       AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE))
-      AND v.permissionTypeName_E IN(N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP');
+      AND v.permissionTypeName_E IN(N'RESERVEHOUSINGSWAP',N'PREPAREHOUSINGSWAP',N'EXECUTEHOUSINGSWAP',N'CANCELHOUSINGSWAP',N'INSERTHOUSINGSWAPMETERREAD',N'UPDATEHOUSINGSWAPMETERREAD',N'APPROVEHOUSINGSWAPMETERREAD');
 
     -- Keep original result sets 1-3 and append operational data only.
     -- DataSet 1: requests (DataSet 0 is returned by Masters_DataLoad).
@@ -214,5 +214,42 @@ BEGIN
     WHERE s.IdaraID=@idaraID AND s.IsClosed=0
     GROUP BY s.housingSwapRequestID_FK,s.housingSwapID,d.housingSwapDetailsID;
     -- Absent balance row does not by itself prove clearance.
+
+    -- DataSet 9: per-meter detail for native SmartTable forms. Preview date only.
+    -- No mutations enabled here. Worker must revalidate every identifier and token.
+    SELECT CONCAT(CONVERT(VARCHAR(20),r.housingSwapBuildingReservationID),':',CONVERT(VARCHAR(20),m.meterID)) AS MeterRowID,
+           q.housingSwapRequestID AS ActionID,r.housingSwapBuildingReservationID,m.meterID,
+           b.buildingDetailsNo,m.meterNo,mt.meterTypeName_A,mt.meterMaxRead,
+           lastRead.meterReadValue AS BaselineReadValue,sr.meterReadValue,sr.dateOfRead,sr.approvedAt,
+           CONVERT(VARCHAR(18),CONVERT(BINARY(8),q.rowVersion),1) AS RowVersionToken,
+           CONVERT(VARCHAR(18),CONVERT(BINARY(8),s.rowVersion),1) AS SwapRowVersionToken,
+           CONVERT(VARCHAR(18),CONVERT(BINARY(8),sr.rowVersion),1) AS MeterReadRowVersionToken,
+           CASE WHEN sr.housingSwapMeterReadID IS NULL THEN N'بانتظار التسجيل'
+                WHEN sr.approvedAt IS NULL THEN N'بانتظار الاعتماد' ELSE N'معتمدة' END AS ReadStatus,
+           CONVERT(BIT,0) AS CanInsertRead,CONVERT(BIT,0) AS CanUpdateRead,CONVERT(BIT,0) AS CanApproveRead
+    FROM Housing.HousingSwapRequest q
+    JOIN Housing.HousingSwap s ON s.housingSwapRequestID_FK=q.housingSwapRequestID AND s.IdaraID=@idaraID
+    JOIN Housing.HousingSwapBuildingReservation r ON r.housingSwapID_FK=s.housingSwapID AND r.IdaraID=@idaraID AND r.IsReleased=0
+    JOIN Housing.BuildingDetails b ON b.buildingDetailsID=r.buildingDetailsID_FK AND b.IdaraId_FK=@idaraID
+    JOIN Housing.Meter m ON m.IdaraId_FK=@idaraID AND m.meterActive=1
+    JOIN Housing.MeterType mt ON mt.meterTypeID=m.meterTypeID_FK AND mt.IdaraId_FK=@idaraID AND mt.meterTypeActive=1 AND mt.MeterCalculateTypeID_FK=1
+    OUTER APPLY(SELECT TOP(1) mr.meterReadValue,mr.IdaraID_FK,mr.buildingDetailsID
+        FROM Housing.MeterRead mr WHERE mr.meterID_FK=m.meterID AND mr.meterReadActive=1
+        ORDER BY mr.dateOfRead DESC,mr.meterReadID DESC) lastRead
+    LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID
+        AND sr.meterID_FK=m.meterID AND sr.IdaraID=@idaraID AND sr.IsActive=1
+    WHERE q.IdaraID=@idaraID AND q.IsClosed=0 AND q.housingSwapRequestStatusID_FK=5 AND s.IsClosed=0 AND s.housingSwapStatusID_FK=1
+      AND EXISTS(SELECT 1 FROM @SwapPermissions WHERE ActionName IN(N'INSERTHOUSINGSWAPMETERREAD',N'UPDATEHOUSINGSWAPMETERREAD',N'APPROVEHOUSINGSWAPMETERREAD'))
+      AND (m.meterStartDate IS NULL OR CONVERT(DATE,m.meterStartDate)<=@MeterPreviewDate)
+      AND (m.meterEndDate IS NULL OR CONVERT(DATE,m.meterEndDate)>=@MeterPreviewDate)
+      AND (mt.meterTypeStartDate IS NULL OR CONVERT(DATE,mt.meterTypeStartDate)<=@MeterPreviewDate)
+      AND (mt.meterTypeEndDate IS NULL OR CONVERT(DATE,mt.meterTypeEndDate)>=@MeterPreviewDate)
+      AND EXISTS(SELECT 1 FROM Housing.MeterForBuilding l WHERE l.meterID_FK=m.meterID AND l.buildingDetailsID_FK=r.buildingDetailsID_FK
+          AND l.IdaraID_FK=@idaraID AND l.meterForBuildingActive=1
+          AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@MeterPreviewDate)
+          AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@MeterPreviewDate))
+      AND (lastRead.IdaraID_FK=@idaraID AND lastRead.buildingDetailsID=b.buildingDetailsID OR lastRead.meterReadValue IS NULL)
+    ORDER BY q.housingSwapRequestID,b.buildingDetailsNo,m.meterNo,m.meterID;
+
 END;
 */
