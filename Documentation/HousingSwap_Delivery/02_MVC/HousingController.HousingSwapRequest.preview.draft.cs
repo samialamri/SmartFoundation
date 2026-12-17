@@ -652,6 +652,121 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                 };
             }
 
+            // نماذج الحجز: نفس نمط SmartForm وTableAction المستخدم في صفحة الطلب الأصلية.
+            // لا تربط الأزرار بالـ Toolbar قبل اعتماد SQL واختبار النقل.
+            List<OptionItem> vacantBuildingOptions = new();
+            if (operationalContract && canReserveSwap)
+            {
+                foreach (DataRow r in dt5!.Rows)
+                {
+                    vacantBuildingOptions.Add(new OptionItem
+                    {
+                        Value = r["buildingDetailsID"].ToString() ?? "",
+                        Text = r["buildingDetailsNo"].ToString() ?? ""
+                    });
+                }
+            }
+
+            var ReserveVacantFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "RESERVEHOUSINGSWAP" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p30", Label = "المنزل الشاغر المطلوب", Type = "select", Options = vacantBuildingOptions, Select2 = true, Required = true, ColCss = "12" },
+                new FieldConfig { Name = "p23", Label = "ملاحظات", Type = "textarea", ColCss = "12", MaxLength = 1000 },
+            };
+
+            var ReserveExchangeFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "RESERVEHOUSINGSWAP" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden", MirrorName = "ActionID" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p28", Label = "اسم الساكن الثاني", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p29", Label = "منزل الساكن الثاني", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p23", Label = "ملاحظات", Type = "textarea", ColCss = "12", MaxLength = 1000 },
+            };
+
+            // The following candidate actions are intentionally not registered on the toolbar.
+            var ReserveVacantAction = new TableAction
+            {
+                Label = "حجز منزل شاغر",
+                Icon = "fa-solid fa-home",
+                Color = "success",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "حجز منزل شاغر",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapReserveVacantFields",
+                    Title = "حجز منزل شاغر",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "حجز المنزل",
+                    CancelText = "إلغاء",
+                    Fields = ReserveVacantFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "3", Message = "يجب اعتماد الطلب أولا", Priority = 3 },
+                        new TableActionRule { Field = "housingSwapTypeID_FK", Op = "notin", Value = "1", Message = "الطلب ليس تبديلا إلى منزل شاغر", Priority = 3 }
+                    }
+                }
+            };
+
+            var ReserveExchangeAction = new TableAction
+            {
+                Label = "حجز منزلي التبديل",
+                Icon = "fa-solid fa-right-left",
+                Color = "success",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "حجز منزلي التبديل",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapReserveExchangeFields",
+                    Title = "حجز منزلي التبديل",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "حجز المنزلين",
+                    CancelText = "إلغاء",
+                    Fields = ReserveExchangeFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "3", Message = "يجب اعتماد الطلب أولا", Priority = 3 },
+                        new TableActionRule { Field = "housingSwapTypeID_FK", Op = "notin", Value = "2", Message = "الطلب ليس تبديلا بين ساكنين", Priority = 3 }
+                    }
+                }
+            };
+
             var page = new SmartPageViewModel
             {
                 PageTitle = dsModel.PageTitle,
