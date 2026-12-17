@@ -28,6 +28,10 @@ BEGIN
  AND (v.IdaraID_FK IS NULL OR v.IdaraID_FK=@IdaraID) AND CAST(v.permissionStartDate AS DATE)<=CAST(GETDATE() AS DATE)
  AND (v.permissionEndDate IS NULL OR CAST(v.permissionEndDate AS DATE)>CAST(GETDATE() AS DATE)))
  THROW 50001,N'عفوا لاتملك صلاحية لهذه العملية.',1;
+ -- Candidate billing gate; existing writer integration remains mandatory.
+ DECLARE @SwapBillingGateResource NVARCHAR(255)=CONCAT(N'Housing.BillingWriter:',CONVERT(BIGINT,@IdaraID));
+ EXEC @LockResult=sys.sp_getapplock @Resource=@SwapBillingGateResource,@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000,@DbPrincipal=N'public';
+ IF @LockResult<0 THROW 50001,N'تجري معالجة مالية في الإدارة؛ يرجى إعادة المحاولة.',1;
  EXEC @LockResult=sys.sp_getapplock @Resource=N'Housing.HousingSwapRequest:Participants',@LockMode=N'Exclusive',@LockOwner=N'Transaction',@LockTimeout=10000;
  IF @LockResult<0 THROW 50001,N'تعذر قفل طلبات التبديل.',1;
  SELECT @SwapID=s.housingSwapID,@ExecType=s.housingSwapTypeID_FK
