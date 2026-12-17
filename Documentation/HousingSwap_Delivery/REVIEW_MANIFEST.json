@@ -1,7 +1,7 @@
 {
   "status": "REVIEW_ONLY_NOT_DEPLOYABLE",
   "baseline": "eb3932bc71caf71161502186da332d0f32a3a8db",
-  "source_commit": "a1ad3d7b4b9b12af537bbea08ccbc69918025df4",
+  "source_commit": "9952c8e02980ce424db0c14648c47b2b8fa8b1b9",
   "scope": "HousingSwap only",
   "files": [
     {
@@ -36,20 +36,20 @@
     },
     {
       "path": "01_SQL/PrepareHousingSwapFinancial.integrated.draft.sql",
-      "blob": "7a0d6dcf56d8dc4692c92956baa28e6d924d640f",
-      "chars": 44769,
+      "blob": "a7b24f3f3083afbfef4b9d13926ef704fa8c3356",
+      "chars": 46453,
       "hardStop": true
     },
     {
       "path": "01_SQL/ExecuteHousingSwap.integrated.draft.sql",
-      "blob": "f5a46280e7c58e924bfd1ee2a1c5c9196ba6c8d4",
-      "chars": 52135,
+      "blob": "ad8c33f1a3bb706802d59a87d456e71a944f84c6",
+      "chars": 52650,
       "hardStop": true
     },
     {
       "path": "01_SQL/CancelPreparedHousingSwap.integrated.draft.sql",
-      "blob": "8c56d9ce975efe4192fe9c8291aeb4f4ea433cc4",
-      "chars": 23751,
+      "blob": "fc49accce64327c2a379387525c0b0c5fba01ba5",
+      "chars": 24256,
       "hardStop": true
     },
     {
@@ -101,11 +101,12 @@
     "Meter invoice and compensation integration not proven",
     "Shared writer coverage is not proven; no general patches authorized",
     "ResidentDetails name columns verified; FieldConfig and actual MVC build still pending",
-    "Scoped claim snapshot and NULL-home grouping implemented in candidate; compile and concurrency verification still pending; no existing prepared rows backfilled"
+    "Scoped claim snapshot and NULL-home grouping implemented in candidate; compile and concurrency verification still pending; no existing prepared rows backfilled",
+    "Retained periodic invoice role1 and allocation reference integrated; nonzero fee overlap, physical cutover day and authorization remain fail-closed; no runtime tests"
   ],
   "compile_rehearsal": {
     "path": "04_QA/SQL_Compile_Only.sql",
-    "blob": "3ddd0d3f1674ef6e4f6f3215ee419d09ce6e7cfb",
+    "blob": "363a6caa21fbfcf4cfc1857d03a1a79037e92bd4",
     "objects": 9,
     "mode": "ISOLATED_TEST_DATABASE_DEFINITION_AND_METADATA_REFRESH_ROLLBACK_ONLY",
     "status": "GENERATED_NOT_EXECUTED",
