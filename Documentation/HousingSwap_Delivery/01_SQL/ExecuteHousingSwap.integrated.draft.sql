@@ -468,14 +468,14 @@ DECLARE @NewTodo TABLE(ID BIGINT PRIMARY KEY);
 INSERT @NewTodo SELECT DetailID FROM @NewParty;
 DECLARE @NDetail BIGINT,@NR BIGINT,@NG BIGINT,@NH BIGINT,@NParent BIGINT,@NClass INT,@NOrder INT,@NSide BIT,@NPeriod BIGINT,
  @NNo NVARCHAR(20),@NDecision NVARCHAR(200),@NDecisionDate DATE,@NDate DATE,@NLetter NVARCHAR(200),@NLetterDate DATE,@NCustody NVARCHAR(4000),
- @N45 BIGINT,@N46 BIGINT,@N47 BIGINT,@N2 BIGINT,@NReadID INT,@NMeter BIGINT,@NSwapRead BIGINT,@NValue BIGINT,@NReadAt DATETIME2(3);
+ @NAllocation BIGINT,@N45 BIGINT,@N46 BIGINT,@N47 BIGINT,@N2 BIGINT,@NReadID INT,@NMeter BIGINT,@NSwapRead BIGINT,@NValue BIGINT,@NReadAt DATETIME2(3);
 WHILE EXISTS(SELECT 1 FROM @NewTodo)
 BEGIN
  SELECT @NDetail=MIN(ID) FROM @NewTodo;
  SELECT @NR=ResidentID,@NG=GeneralNo,@NH=ToHome,@NParent=ExitID,@NClass=ClassID,@NOrder=OrderID,@NSide=IsSide,@NPeriod=PeriodID,
  @NNo=HomeNo,@NDecision=DecisionNo,@NDecisionDate=DecisionDate,@NDate=OccupancyDate,@NLetter=LetterNo,@NLetterDate=LetterDate,@NCustody=Custody
  FROM @NewParty WHERE DetailID=@NDetail;
- SET @N46=NULL;
+ SET @N46=NULL; SET @NAllocation=NULL;
  IF @NSide=0
  BEGIN
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
@@ -483,11 +483,13 @@ BEGIN
   SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY());
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionParentID,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
   VALUES(38,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,@NParent,@NPeriod,1,N'تبديل سكن',@IdaraID,@EntryData,@HostName);
-  SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY());
+  SET @NParent=CONVERT(BIGINT,SCOPE_IDENTITY()); SET @NAllocation=@NParent;
  END;
  INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
  VALUES(45,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,@NParent,@NClass,@NOrder,@NPeriod,1,N'تبديل سكن',@IdaraID,@EntryData,@HostName);
  SET @N45=CONVERT(BIGINT,SCOPE_IDENTITY()); SET @NParent=@N45;
+ IF @NSide=1 SET @NAllocation=@N45;
+ IF @NAllocation IS NULL THROW 50002,N'تعذر تحديد إجراء التخصيص الجديد.',1;
  IF EXISTS(SELECT 1 FROM @NewMeter WHERE DetailID=@NDetail)
  BEGIN
   INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,CustdyRecord,buildingActionParentID,AssignPeriodID_FK,buildingActionActive,IdaraId_FK,entryData,hostName)
@@ -514,17 +516,21 @@ BEGIN
  INSERT Housing.BuildingAction(buildingActionTypeID_FK,residentInfoID_FK,generalNo_FK,buildingDetailsID_FK,buildingDetailsNo,buildingActionDecisionNo,buildingActionDecisionDate,buildingActionExtraText2,buildingActionExtraText3,buildingActionDate,OccupentDate,buildingActionParentID,buildingActionExtraType1,buildingActionExtraType2,AssignPeriodID_FK,buildingActionActive,buildingActionNote,IdaraId_FK,entryData,hostName)
  VALUES(2,@NR,@NG,@NH,@NNo,@NDecision,@NDecisionDate,CONVERT(NVARCHAR(10),@NLetterDate,23),@NLetter,@NDate,@NDate,@N47,@NClass,@NOrder,@NPeriod,1,N'تبديل سكن',@IdaraID,@EntryData,@HostName);
  SET @N2=CONVERT(BIGINT,SCOPE_IDENTITY());
- UPDATE Housing.HousingSwapDetails SET newAllocationActionID_FK=@N45,newOccupancyActionID_FK=@N2 WHERE housingSwapDetailsID=@NDetail AND housingSwapID_FK=@SwapID AND IsReleased=0 AND newOccupancyActionID_FK IS NULL AND newAllocationActionID_FK IS NULL;
+ UPDATE Housing.HousingSwapDetails SET newAllocationActionID_FK=@NAllocation,newOccupancyActionID_FK=@N2 WHERE housingSwapDetailsID=@NDetail AND housingSwapID_FK=@SwapID AND IsReleased=0 AND newOccupancyActionID_FK IS NULL AND newAllocationActionID_FK IS NULL;
  IF @@ROWCOUNT<>1 THROW 50002,N'تعذر ربط التسكين الجديد بمعاملة التبديل.',1;
- UPDATE @NewParty SET AllocationID=@N45,ReadActionID=@N46,ReadyID=@N47,OccupancyID=@N2 WHERE DetailID=@NDetail;
+ UPDATE @NewParty SET AllocationID=@NAllocation,ReadActionID=@N46,ReadyID=@N47,OccupancyID=@N2 WHERE DetailID=@NDetail;
  INSERT dbo.AuditLog(TableName,ActionType,RecordID,PerformedBy,Notes) VALUES(N'[Housing].[BuildingAction]',N'EXECUTEHOUSINGSWAP',@N2,@EntryData,N'تسكين المستفيد في وجهة التبديل.');
  DELETE @NewTodo WHERE ID=@NDetail;
 END;
 IF EXISTS(SELECT 1 FROM @NewParty p WHERE NOT EXISTS(SELECT 1 FROM Housing.V_Occupant w WHERE w.ActionID=p.RootID AND w.LastActionID=p.OccupancyID AND w.residentInfoID=p.ResidentID AND w.buildingDetailsID=p.ToHome AND w.IdaraId=@IdaraID AND w.LastActionTypeID=2 AND w.ExitDate IS NULL))
  THROW 50002,N'نتيجة الإشغال الجديدة لا تطابق أطراف التبديل.',1;
--- Additional required final checks: allocation evidence (45 for side vs actual
--- 38 allocation reference for main), previous occupancy date/tariff boundary,
--- no financial gaps/duplication, correct billing baseline ordering, all links.
+IF EXISTS(SELECT 1 FROM @NewParty n
+ LEFT JOIN Housing.BuildingAction a ON a.buildingActionID=n.AllocationID
+ WHERE a.buildingActionID IS NULL OR ISNULL(a.buildingActionTypeID_FK,-1)<>CASE WHEN n.IsSide=1 THEN 45 ELSE 38 END
+ OR ISNULL(a.buildingActionActive,0)<>1 OR ISNULL(a.residentInfoID_FK,-1)<>n.ResidentID
+ OR ISNULL(a.buildingDetailsID_FK,-1)<>n.ToHome OR ISNULL(a.IdaraId_FK,-1)<>@IdaraID)
+ THROW 50002,N'رابط التخصيص الجديد لا يطابق فئة الانتظار والوجهة.',1;
+-- Previous occupancy date/tariff boundary and financial concurrency still require QA.
  -- Validate final state before releasing any reservation.
  IF (SELECT COUNT(*) FROM @OutParty)<>@ExecCount OR (SELECT COUNT(*) FROM @NewParty)<>@ExecCount
  OR EXISTS(SELECT 1 FROM @NewParty n JOIN @OutParty o ON o.DetailID=n.DetailID WHERE n.OccupancyID IS NULL OR o.Exit3 IS NULL OR n.ExitID<>o.Exit3)
