@@ -159,12 +159,27 @@ BEGIN
            wc.waitingClassID,wc.waitingClassName_A,
            CONVERT(BIT,CASE WHEN wc.waitingClassID IS NULL THEN NULL WHEN wc.idara_FK IS NULL THEN 0 ELSE 1 END) AS IsSideWaitingList,
            p.housingSwapFinancialPreparationID,p.PreparationStatus,p.OccupancyStartDate,p.FinancialCutoffDate,p.preparedAt,
-           d.finalExitActionID_FK,d.newOccupancyActionID_FK
+           d.finalExitActionID_FK,d.newOccupancyActionID_FK,
+           src.buildingDetailsNo AS FromBuildingNo,dst.buildingDetailsNo AS ToBuildingNo,
+           ap.EligiblePeriodCount,CASE WHEN ap.EligiblePeriodCount=1 THEN ap.CandidatePeriodID END AS CandidateAssignPeriodID,
+           CASE WHEN wc.waitingClassID IS NULL THEN N'فئة غير محددة'
+                WHEN wc.idara_FK IS NOT NULL THEN N'قائمة جانبية'
+                WHEN ap.EligiblePeriodCount=1 THEN N'فترة تخصيص مرشحة'
+                WHEN ap.EligiblePeriodCount=0 THEN N'لا توجد فترة مفتوحة'
+                ELSE N'توجد عدة فترات؛ يلزم التحقق' END AS AllocationContextStatus
     FROM Housing.HousingSwap s JOIN Housing.HousingSwapDetails d ON d.housingSwapID_FK=s.housingSwapID
     JOIN Housing.HousingSwapRequest q ON q.housingSwapRequestID=s.housingSwapRequestID_FK AND q.IdaraID=@idaraID
     JOIN Housing.BuildingAction a ON a.buildingActionID=d.rootActionID_FK AND a.IdaraId_FK=@idaraID AND a.residentInfoID_FK=d.residentInfoID_FK
     LEFT JOIN Housing.WaitingClass wc ON wc.waitingClassID=a.buildingActionExtraType1 AND (wc.idara_FK IS NULL OR wc.idara_FK=@idaraID)
     OUTER APPLY(SELECT TOP(1) f.* FROM Housing.HousingSwapFinancialPreparation f WHERE f.housingSwapDetailsID_FK=d.housingSwapDetailsID AND f.IdaraID=@idaraID ORDER BY f.IsClosed,f.PreparationVersion DESC)p
+    LEFT JOIN Housing.BuildingDetails src ON src.buildingDetailsID=d.fromBuildingDetailsID_FK AND src.IdaraId_FK=@idaraID
+    LEFT JOIN Housing.BuildingDetails dst ON dst.buildingDetailsID=d.toBuildingDetailsID_FK AND dst.IdaraId_FK=@idaraID
+    OUTER APPLY(SELECT COUNT_BIG(*) EligiblePeriodCount,MIN(x.AssignPeriodID) CandidatePeriodID
+        FROM Housing.AssignPeriod x
+        WHERE wc.idara_FK IS NULL AND x.WaitingClassID_FK=wc.waitingClassID AND x.IdaraId_FK=@idaraID
+        AND x.AssignPeriodActive=1 AND x.AssignPeriodClose=1 AND x.AssignPeriodEnddate IS NULL
+        AND x.IsHistoricalOccupancy=0
+        AND EXISTS(SELECT 1 FROM @SwapPermissions WHERE ActionName=N'EXECUTEHOUSINGSWAP')) ap
     WHERE s.IdaraID=@idaraID AND d.IdaraID=@idaraID AND s.IsClosed=0 AND d.IsReleased=0;
 
     -- DataSet 7: preliminary meter progress per reserved home.
