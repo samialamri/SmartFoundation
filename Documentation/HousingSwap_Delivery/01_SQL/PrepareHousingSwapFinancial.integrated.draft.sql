@@ -490,13 +490,23 @@ DECLARE @GateBalance TABLE(
  ResidentID BIGINT NOT NULL,HomeID BIGINT NULL,ChargeID INT NULL,
  Claims DECIMAL(38,2) NOT NULL,Paid DECIMAL(38,2) NOT NULL,Remaining DECIMAL(38,2) NOT NULL
 );
+-- Reuse the two native eligibility views, grouping NULL home as a real
+-- general-balance group. Native combined view uses equality on NULL home.
+-- Sum signed amounts rather than subtracting two DECIMAL(38,2) sums.
 INSERT @GateBalance
-SELECT v.residentInfoID,v.buildingDetailsID,v.BillChargeTypeID,
- CONVERT(DECIMAL(38,2),v.SumBillsTotalPrice),CONVERT(DECIMAL(38,2),v.SumTotalPaidBills),
- CONVERT(DECIMAL(38,2),v.Remaining)
-FROM Housing.V_SumBillsTotalPriceAndTotalPaidForResident v
-JOIN @GateParties p ON p.ResidentID=v.residentInfoID
-WHERE v.idaraID=@IdaraID AND (v.buildingDetailsID=p.HomeID OR v.buildingDetailsID IS NULL);
+SELECT v.ResidentID,v.HomeID,v.ChargeID,SUM(v.Claims),SUM(v.Paid),SUM(v.Net)
+FROM (
+ SELECT c.residentInfoID AS ResidentID,c.buildingDetailsID AS HomeID,c.BillChargeTypeID AS ChargeID,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Claims,CONVERT(DECIMAL(38,2),0) AS Paid,
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumBillsTotalPrice,0)) AS Net
+ FROM Housing.V_SumBillsTotalPriceForResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+ UNION ALL
+ SELECT c.residentInfoID,c.buildingDetailsID,c.BillChargeTypeID,CONVERT(DECIMAL(38,2),0),
+ CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0)),-CONVERT(DECIMAL(38,2),ISNULL(c.SumTotalPaidBills,0))
+ FROM Housing.V_SumBillsTotalPaidByResident c JOIN @GateParties p ON p.ResidentID=c.residentInfoID
+ WHERE c.idaraID=@IdaraID AND (c.buildingDetailsID=p.HomeID OR c.buildingDetailsID IS NULL)
+) v GROUP BY v.ResidentID,v.HomeID,v.ChargeID;
 IF EXISTS(SELECT 1 FROM @GateBalance WHERE ChargeID IS NULL)
  OR EXISTS(SELECT 1 FROM @GateBalance GROUP BY ResidentID,HomeID,ChargeID HAVING COUNT(*)>1)
  THROW 50002,N'نتائج مجموعات الأرصدة غير متسقة.',1;
@@ -508,7 +518,15 @@ DECLARE @GateIsCleared BIT=CASE WHEN @GateDebtCount=0 AND @GateSurplusCount=0 TH
 -- Recompute, never trust a browser flag or previously cached cleared state.
 IF @RequireCleared=1 AND @GateIsCleared=0
  THROW 50001,N'لا يمكن تنفيذ التبديل قبل تصفية جميع المديونيات والفوائض للأطراف حسب نوع الخدمة ونطاق الرصيد.',1;
- UPDATE p SET FinancialCutoffDate=@Cutoff,PreparationStatus=2,preparedAt=SYSDATETIME(),preparedBy=@Actor
+ -- Persist exact active claim set at the end of preparation; payments remain mutable.
+ UPDATE p SET FinancialCutoffDate=@Cutoff,PreparationStatus=2,preparedAt=SYSDATETIME(),preparedBy=@Actor,
+ ClaimSnapshotHash=HASHBYTES('SHA2_256',CONVERT(NVARCHAR(MAX),COALESCE((
+ SELECT b.BillsID,b.BillsUID,b.BillChargeTypeID_FK,b.BillTypeID_FK,b.PerviosPeriodID,b.CurrentPeriodID,b.PeriodMonth,b.PeriodYear,b.CurrentPeriodTax,b.meterID,b.buildingUtilityTypeID,b.buildingDetailsID,b.meterTypeID,b.meterServiceTypeID,b.meterReadID,b.residentInfoID_FK,b.generalNo_FK,b.CurrentRead,b.LastRead,b.ReadDiff,b.meterSlideMinValue1,b.meterSlideMaxValue1,b.SlidePriceFactor1,b.PriceForSlide1,b.meterSlideMinValue2,b.meterSlideMaxValue2,b.SlidePriceFactor2,b.PriceForSlide2,b.meterSlideMinValue3,b.meterSlideMaxValue3,b.SlidePriceFactor3,b.PriceForSlide3,b.meterSlideMinValue4,b.meterSlideMaxValue4,b.SlidePriceFactor4,b.PriceForSlide4,b.meterSlideMinValue5,b.meterSlideMaxValue5,b.SlidePriceFactor5,b.PriceForSlide5,b.meterSlideMinValue6,b.meterSlideMaxValue6,b.SlidePriceFactor6,b.PriceForSlide6,b.meterSlideMinValue7,b.meterSlideMaxValue7,b.SlidePriceFactor7,b.PriceForSlide7,b.meterSlideMinValue8,b.meterSlideMaxValue8,b.SlidePriceFactor8,b.PriceForSlide8,b.meterSlideMinValue9,b.meterSlideMaxValue9,b.SlidePriceFactor9,b.PriceForSlide9,b.meterSlideMinValue10,b.meterSlideMaxValue10,b.SlidePriceFactor10,b.PriceForSlide10,b.PRICE,b.PRICETAX,b.meterServicePrice,b.meterServicePriceTAX,b.TotalPrice,b.buildingRentTypeID_FK,b.BillsFromDate,b.BillsToDate,b.PenaltyReason,b.ExitRequestActionID_FK,b.BillActive,b.CanceledBy,b.idaraID_FK,b.entryDate,b.ParentBillsID_FK,b.SplitType,b.SplitDate,b.SplitBy,b.CanceledDate,b.RentCalculationReason
+ FROM Housing.Bills b WITH(UPDLOCK,HOLDLOCK)
+ WHERE b.residentInfoID_FK=x.ResidentID AND b.idaraID_FK=@Idara AND b.BillActive=1
+ AND (b.buildingDetailsID=x.HomeID OR b.buildingDetailsID IS NULL)
+ ORDER BY b.BillsID FOR JSON PATH, INCLUDE_NULL_VALUES
+),N'[]'))),ClaimSnapshotVersion=1
  FROM Housing.HousingSwapFinancialPreparation p JOIN @Parties x ON x.PrepID=p.housingSwapFinancialPreparationID WHERE p.PreparationStatus=1 AND p.IsClosed=0;
  IF @@ROWCOUNT<>(SELECT COUNT(*) FROM @Parties) THROW 50002,N'تعذر تثبيت حالة التحضير.',1;
  -- Status 2 = prepared; not financial clearance. Recompute clearance on execution.
