@@ -165,6 +165,7 @@ BEGIN
            ap.EligiblePeriodCount,CASE WHEN ap.EligiblePeriodCount=1 THEN ap.CandidatePeriodID END AS CandidateAssignPeriodID,
            CASE WHEN wc.waitingClassID IS NULL THEN N'فئة غير محددة'
                 WHEN wc.idara_FK IS NOT NULL THEN N'قائمة جانبية'
+                WHEN NOT EXISTS(SELECT 1 FROM @SwapPermissions WHERE ActionName=N'EXECUTEHOUSINGSWAP') THEN N'غير متاح'
                 WHEN ap.EligiblePeriodCount=1 THEN N'فترة تخصيص مرشحة'
                 WHEN ap.EligiblePeriodCount=0 THEN N'لا توجد فترة مفتوحة'
                 ELSE N'توجد عدة فترات؛ يلزم التحقق' END AS AllocationContextStatus
@@ -257,7 +258,7 @@ BEGIN
         AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@MeterPreviewDate)) linked
     JOIN Housing.Meter m ON m.meterID=linked.meterID_FK AND m.IdaraId_FK=@idaraID AND m.meterActive=1
     JOIN Housing.MeterType mt ON mt.meterTypeID=m.meterTypeID_FK AND mt.IdaraId_FK=@idaraID AND mt.meterTypeActive=1 AND mt.MeterCalculateTypeID_FK=1
-    OUTER APPLY(SELECT TOP(1) mr.meterReadValue,mr.IdaraID_FK,mr.buildingDetailsID
+    OUTER APPLY(SELECT TOP(1) mr.meterReadID,mr.meterReadValue,mr.IdaraID_FK,mr.buildingDetailsID
         FROM Housing.MeterRead mr WHERE mr.meterID_FK=m.meterID AND mr.meterReadActive=1
         ORDER BY COALESCE(mr.dateOfRead,mr.entryDate) DESC,mr.meterReadID DESC) lastRead
     LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID
@@ -272,7 +273,7 @@ BEGIN
           AND l.IdaraID_FK=@idaraID AND l.meterForBuildingActive=1
           AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@MeterPreviewDate)
           AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@MeterPreviewDate))
-      AND (lastRead.IdaraID_FK=@idaraID AND lastRead.buildingDetailsID=b.buildingDetailsID OR lastRead.meterReadValue IS NULL)
+      AND (lastRead.meterReadID IS NULL OR (lastRead.IdaraID_FK=@idaraID AND lastRead.buildingDetailsID=b.buildingDetailsID AND lastRead.meterReadValue IS NOT NULL))
     ORDER BY q.housingSwapRequestID,b.buildingDetailsNo,m.meterNo,m.meterID;
 
 END;
