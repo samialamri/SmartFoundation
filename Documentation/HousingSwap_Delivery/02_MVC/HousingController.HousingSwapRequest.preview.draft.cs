@@ -785,6 +785,7 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                     dict["p31"] = null;
                     dict["SwapCanCancel"] = "0";
                     dict["SwapCanPrepare"] = "0";
+                    dict["SwapCanExecute"] = "0";
                     dict["SwapStatusID"] = null;
                     if (!dict.TryGetValue("ActionID", out var requestId) || requestId == null ||
                         !swapStateByRequest.TryGetValue(requestId.ToString() ?? "", out var states) || states.Count != 1)
@@ -1115,6 +1116,59 @@ namespace SmartFoundation.Mvc.Controllers.Housing
             };
 
             // لا تسجل أزرار القراءات في Toolbar قبل اعتماد SQL واختبارات التكامل.
+
+            // نموذج التنفيذ النهائي: عرض بيانات الطلب فقط حتى اعتماد مصدر
+            // تواريخ الاستلام والتسكين ومحاضر العهدة لكل طرف.
+            // لا نرسل JSON من حقل قابل للتحرير ولا نفترض أرقام محاضر أو فترات تخصيص.
+            var ExecuteSwapFields = new List<FieldConfig>
+            {
+                new FieldConfig { Name = "pageName_", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "ActionType", Type = "hidden", Value = "EXECUTEHOUSINGSWAP" },
+                new FieldConfig { Name = "redirectUrl", Type = "hidden", Value = currentUrl },
+                new FieldConfig { Name = "redirectAction", Type = "hidden", Value = PageName },
+                new FieldConfig { Name = "redirectController", Type = "hidden", Value = ControllerName },
+                new FieldConfig { Name = rowIdField, Type = "hidden" },
+                new FieldConfig { Name = "p01", Type = "hidden" },
+                new FieldConfig { Name = "p24", Type = "hidden" },
+                new FieldConfig { Name = "p31", Type = "hidden" },
+                new FieldConfig { Name = "p15", Label = "اسم المستفيد", Type = "text", ColCss = "6", Readonly = true },
+                new FieldConfig { Name = "p19", Label = "رقم المنزل الحالي", Type = "text", ColCss = "6", Readonly = true },
+            };
+            var ExecuteSwapAction = new TableAction
+            {
+                Label = "تنفيذ تبديل السكن",
+                Icon = "fa-solid fa-right-left",
+                Color = "success",
+                IsEdit = true,
+                OpenModal = true,
+                ModalTitle = "تنفيذ تبديل السكن",
+                OnBeforeOpenJs = "sfRouteEditForm(table, act);",
+                OpenForm = new FormConfig
+                {
+                    FormId = "HousingSwapExecuteFields",
+                    Title = "تنفيذ تبديل السكن",
+                    Method = "post",
+                    ActionUrl = "/crud/update",
+                    SubmitText = "تنفيذ",
+                    CancelText = "رجوع",
+                    Fields = ExecuteSwapFields
+                },
+                RequireSelection = true,
+                MinSelection = 1,
+                MaxSelection = 1,
+                Guards = new TableActionGuards
+                {
+                    AppliesTo = "any",
+                    DisableWhenAny = new List<TableActionRule>
+                    {
+                        new TableActionRule { Field = "housingSwapRequestStatusID_FK", Op = "notin", Value = "5", Message = "الطلب ليس قيد التبديل", Priority = 3 },
+                        new TableActionRule { Field = "SwapStatusID", Op = "notin", Value = "2", Message = "لم يكتمل التحضير المالي", Priority = 3 },
+                        new TableActionRule { Field = "SwapCanExecute", Op = "notin", Value = "1", Message = "لم تستكمل شروط التنفيذ", Priority = 3 }
+                    }
+                }
+            };
+            // Intentional: no toolbar binding, no p33/p34 payload,
+            // no activation until the verified party/document contract is available.
 
             var page = new SmartPageViewModel
             {
