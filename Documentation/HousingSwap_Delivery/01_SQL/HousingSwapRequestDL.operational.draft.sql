@@ -246,11 +246,15 @@ BEGIN
     JOIN Housing.HousingSwap s ON s.housingSwapRequestID_FK=q.housingSwapRequestID AND s.IdaraID=@idaraID
     JOIN Housing.HousingSwapBuildingReservation r ON r.housingSwapID_FK=s.housingSwapID AND r.IdaraID=@idaraID AND r.IsReleased=0
     JOIN Housing.BuildingDetails b ON b.buildingDetailsID=r.buildingDetailsID_FK AND b.IdaraId_FK=@idaraID
-    JOIN Housing.Meter m ON m.IdaraId_FK=@idaraID AND m.meterActive=1
+    CROSS APPLY(SELECT DISTINCT l.meterID_FK FROM Housing.MeterForBuilding l
+        WHERE l.buildingDetailsID_FK=r.buildingDetailsID_FK AND l.IdaraID_FK=@idaraID AND l.meterForBuildingActive=1
+        AND (l.meterForBuildingStartDate IS NULL OR CONVERT(DATE,l.meterForBuildingStartDate)<=@MeterPreviewDate)
+        AND (l.meterForBuildingEndDate IS NULL OR CONVERT(DATE,l.meterForBuildingEndDate)>=@MeterPreviewDate)) linked
+    JOIN Housing.Meter m ON m.meterID=linked.meterID_FK AND m.IdaraId_FK=@idaraID AND m.meterActive=1
     JOIN Housing.MeterType mt ON mt.meterTypeID=m.meterTypeID_FK AND mt.IdaraId_FK=@idaraID AND mt.meterTypeActive=1 AND mt.MeterCalculateTypeID_FK=1
     OUTER APPLY(SELECT TOP(1) mr.meterReadValue,mr.IdaraID_FK,mr.buildingDetailsID
         FROM Housing.MeterRead mr WHERE mr.meterID_FK=m.meterID AND mr.meterReadActive=1
-        ORDER BY mr.dateOfRead DESC,mr.meterReadID DESC) lastRead
+        ORDER BY COALESCE(mr.dateOfRead,mr.entryDate) DESC,mr.meterReadID DESC) lastRead
     LEFT JOIN Housing.HousingSwapMeterRead sr ON sr.housingSwapBuildingReservationID_FK=r.housingSwapBuildingReservationID
         AND sr.meterID_FK=m.meterID AND sr.IdaraID=@idaraID AND sr.IsActive=1
     WHERE q.IdaraID=@idaraID AND q.IsClosed=0 AND q.housingSwapRequestStatusID_FK=5 AND s.IsClosed=0 AND s.housingSwapStatusID_FK=1
