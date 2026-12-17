@@ -1189,7 +1189,9 @@ namespace SmartFoundation.Mvc.Controllers.Housing
                         new() { ["buildingDetailsNo"]="رقم المنزل" });
                 page.TableDS4 = Preview(dt6!, "HousingSwapParties", "أطراف التبديل", 5, "housingSwapDetailsID",
                     new() { ["ActionID"]="رقم الطلب", ["waitingClassName_A"]="فئة الانتظار",
-                        ["PreparationStatus"]="حالة التحضير", ["FinancialCutoffDate"]="تاريخ القطع المالي" });
+                        ["PreparationStatus"]="حالة التحضير", ["FinancialCutoffDate"]="تاريخ القطع المالي",
+                        ["FromBuildingNo"]="المنزل الحالي", ["ToBuildingNo"]="المنزل المستهدف",
+                        ["AllocationContextStatus"]="حالة فترة التخصيص" });
                 page.TableDS5 = Preview(dt7!, "HousingSwapMeters", "متابعة العدادات", 6, "housingSwapBuildingReservationID",
                     new() { ["ActionID"]="رقم الطلب", ["buildingDetailsID_FK"]="معرف المنزل",
                         ["RequiredMeterCount"]="عدادات الاستهلاك المؤهلة (أولي)", ["ApprovedMeterCount"]="القراءات المعتمدة" });
